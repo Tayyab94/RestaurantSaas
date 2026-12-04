@@ -23,6 +23,7 @@ public static class ApiEndpoints
         secured.MapRoleEndpoints();
         secured.MapLicenseEndpoints();      // ADD
         secured.MapSettingsEndpoints();
+        secured.MapMenuEndpoints();
 
         return app;
     }

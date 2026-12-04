@@ -166,11 +166,22 @@ Read `docs/M05-Business-Settings.md` before touching settings, tax, numbering or
 - **Assumptions to confirm against the SRS:** service charge is a percent of the items total and is not taxed; tax is on the items total and only taxes marked "Add to every new bill" are used (`TaxRate.AppliesTo` is stored but first used in M06); a fixed tax is a flat amount per bill; rounding is last; module defaults per business type are in `ModuleCatalog`.
 - **Audit:** `business.profile.updated`, `branch.created/updated`, `tax.*`, `billing.settings.updated`, `payment_method.*`, `receipt_template.*`, `number_sequences.updated`, `modules.updated` and `template.applied` (the last two keep the old values).
 
+## 12a. Menu Management (M06) in short
+
+Read `docs/M06-Menu-Management.md` before touching the menu. **M06 needs one migration per database:** `MenuItem.ImageUrl` has no length limit now (picture stored as a data URI, 100 KB at most).
+
+- **Screens** (`Shared.UI/Pages/Menu`): items (list and editor), categories, modifier groups, kitchen stations, POS view. `MenuTabs` is the small tab bar.
+- **Service:** `IMenuService` (Contracts), `LocalMenuService`, `RemoteMenuService`, `MenuEndpoints` (`/api/v1/menu/...`). Use cases are in `Application/Features/Menu`.
+- **Reuse, do not rebuild:** M09 POS reads the menu only through `GetPosMenuQuery`. `ItemCodes` makes `ITM-000001` codes. `MenuUi.SafeColor` must be used for any colour put in a style attribute.
+- **Rules:** items are switched off, never deleted. A price change writes `MenuItemPriceHistory`. `IsAvailable` belongs to the kitchen (M14). The `menu` onboarding step is automatic.
+- **Open point:** `Station` is a branch table but `MenuItem.StationId` is business-wide (see the M06 doc).
+
 ## 13. Where we are
 
-Modules M00 to M05 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M06 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
 - **Word documents are older than the code:** `FRS.docx` and `Module_Status.docx` (v1.0) still show M04 and M05 as not done. This file is the newer truth until they are rebuilt.
-- **Next module: M06 Menu Management** (FR-M06-01 and onward; done when a 60-item sample menu is created and searchable and an item turned off disappears at the POS), then M07 Tables and M08 Customers to finish Sprint S3. For M06 also read the SRS (business rules), the Database Schema (menu tables) and the UI/UX Specification (menu screens).
+- **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). **Not yet built or run**: the owner builds, creates the migration (both databases) and sends errors. Manual checks are in `docs/M06-Menu-Management.md`.
+- **Next module: M07 Tables**, then M08 Customers to finish Sprint S3.

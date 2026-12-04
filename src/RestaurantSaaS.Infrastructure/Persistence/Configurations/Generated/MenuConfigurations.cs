@@ -37,7 +37,7 @@ public sealed class MenuItemConfiguration : IEntityTypeConfiguration<MenuItem>
         builder.Property(x => x.KitchenName).HasMaxLength(200);
         builder.Property(x => x.KitchenNameUrdu).HasMaxLength(200);
         builder.Property(x => x.Description).HasMaxLength(1000);
-        builder.Property(x => x.ImageUrl).HasMaxLength(500);
+        // M06: the picture is stored here as a data URI (PNG or JPEG, about 100 KB), so the column has no length limit.
         builder.Property(x => x.BasePrice).HasPrecision(18, 2);
         builder.Property(x => x.CostPrice).HasPrecision(18, 2);
         builder.Property(x => x.Barcode).HasMaxLength(200);

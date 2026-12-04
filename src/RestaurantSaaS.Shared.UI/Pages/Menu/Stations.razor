@@ -1,0 +1,276 @@
+@page "/menu/stations"
+@attribute [Authorize(Policy = Permissions.MenuView)]
+@inject IMenuService MenuService
+@inject ISettingsService Settings
+@inject AuthSession Session
+
+<PageTitle>Kitchen stations | RestoPOS</PageTitle>
+
+<PageHeader Title="Kitchen stations" Subtitle="Where an item is prepared (grill, fry, bar...). Printers and kitchen screens come later">
+    @if (CanManage)
+    {
+        <button type="button" class="btn btn-primary btn-sm" @onclick="StartNew"><i class="bi bi-plus-lg"></i> New station</button>
+    }
+</PageHeader>
+
+<MenuTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_editing)
+{
+    <div class="card mb-3">
+        <form class="card-body" @onsubmit="SaveAsync">
+            <h2 class="h5 mb-3">@(_editId is null ? "New station" : "Edit station")</h2>
+
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @if (_fieldErrors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-2">
+                            @foreach (var message in _fieldErrors)
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="s-branch">Branch</label>
+                    <select id="s-branch" class="form-select" disabled="@(_editId is not null)" @bind="_branchId">
+                        <option value="@Guid.Empty">Choose a branch...</option>
+                        @foreach (var branch in _branches)
+                        {
+                            <option value="@branch.Id">@branch.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="s-name">Name</label>
+                    <input id="s-name" class="form-control" @bind="_name" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="s-urdu">Name in Urdu</label>
+                    <input id="s-urdu" class="form-control" dir="rtl" @bind="_nameUrdu" />
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+            <button type="button" class="btn btn-link btn-sm" @onclick="Cancel">Close</button>
+        </form>
+    </div>
+}
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th>Station</th>
+                    <th>Branch</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_stations is null)
+                {
+                    <tr><td colspan="3" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_stations.Count == 0)
+                {
+                    <tr><td colspan="3"><EmptyState Icon="bi-fire" Title="No stations yet" Message="Stations are optional. Add one to tell the kitchen where an item is made." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var station in _stations)
+                    {
+                        <tr>
+                            <td class="fw-semibold">
+                                @station.Name
+                                @if (!string.IsNullOrEmpty(station.NameUrdu))
+                                {
+                                    <span class="small text-body-secondary ms-2" dir="rtl">@station.NameUrdu</span>
+                                }
+                            </td>
+                            <td>@station.BranchName</td>
+                            <td class="text-end">
+                                @if (CanManage)
+                                {
+                                    @if (_confirmDeleteId == station.Id)
+                                    {
+                                        <span class="small me-1">Delete this station?</span>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == station.Id)" @onclick="() => DeleteAsync(station)">Yes, delete</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmDeleteId = null">No</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(station)">Edit</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete station" @onclick="() => AskDelete(station)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<StationDto>? _stations;
+    private List<BranchDetailDto> _branches = [];
+    private bool _editing;
+    private bool _saving;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private Guid? _busyId;
+    private Guid? _confirmDeleteId;
+
+    private Guid? _editId;
+    private Guid _branchId;
+    private string _name = string.Empty;
+    private string? _nameUrdu;
+    private int _sortOrder;
+
+    private bool CanManage => Session.Has(Permissions.MenuManage);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _branches = (await Settings.GetBranchesAsync()).ToList();
+        }
+        catch (ServiceException)
+        {
+            // Without the settings permission the branch list is empty; stations can still be listed.
+            _branches = [];
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _stations = (await MenuService.GetStationsAsync()).ToList();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _stations ??= [];
+        }
+    }
+
+    private void StartNew()
+    {
+        Reset();
+
+        // With one branch there is nothing to choose.
+        _branchId = _branches.Count == 1 ? _branches[0].Id : (_branches.FirstOrDefault(b => b.IsMain)?.Id ?? Guid.Empty);
+        _editing = true;
+    }
+
+    private void Edit(StationDto station)
+    {
+        Reset();
+        _editing = true;
+        _editId = station.Id;
+        _branchId = station.BranchId;
+        _name = station.Name;
+        _nameUrdu = station.NameUrdu;
+        _sortOrder = station.SortOrder;
+    }
+
+    private void Reset()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _confirmDeleteId = null;
+        _editId = null;
+        _branchId = Guid.Empty;
+        _name = string.Empty;
+        _nameUrdu = null;
+        _sortOrder = 0;
+    }
+
+    private void Cancel() => _editing = false;
+
+    private void AskDelete(StationDto station)
+    {
+        _message = null;
+        _error = null;
+        _confirmDeleteId = station.Id;
+    }
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var isNew = _editId is null;
+
+            await MenuService.SaveStationAsync(new SaveStationRequest(_editId, _branchId, _name, _nameUrdu, _sortOrder));
+
+            _message = isNew ? "The station was added." : "The station was saved.";
+            _editing = false;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(StationDto station)
+    {
+        _message = null;
+        _error = null;
+        _busyId = station.Id;
+
+        try
+        {
+            await MenuService.DeleteStationAsync(station.Id);
+            _message = "The station was deleted.";
+            _confirmDeleteId = null;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _confirmDeleteId = null;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+}

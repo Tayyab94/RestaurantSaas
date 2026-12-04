@@ -74,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditService, LocalAuditService>();
         services.AddScoped<ILicenseService, LocalLicenseService>();
         services.AddScoped<ISettingsService, LocalSettingsService>();
+        services.AddScoped<IMenuService, LocalMenuService>();
         return services;
     }
 }
