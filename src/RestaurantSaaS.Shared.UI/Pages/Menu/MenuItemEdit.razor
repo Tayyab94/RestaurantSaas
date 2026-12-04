@@ -1,0 +1,794 @@
+@page "/menu/items/new"
+@page "/menu/items/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.MenuView)]
+@inject IMenuService MenuService
+@inject ISettingsService Settings
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? "New item" : "Edit item") | RestoPOS</PageTitle>
+
+<PageHeader Title="@(IsNew ? "New item" : _loadedName)" Subtitle="@(IsNew ? "Add an item to your menu" : "Price, sizes, add-ons and picture")">
+    <a class="btn btn-outline-secondary btn-sm" href="menu/items"><i class="bi bi-arrow-left"></i> Back to items</a>
+</PageHeader>
+
+<MenuTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="text-center py-5 text-body-secondary">Loading...</div>
+}
+else if (!_ready)
+{
+    <EmptyState Icon="bi-exclamation-circle" Title="The item could not be opened" />
+}
+else
+{
+    @if (_categories.Count == 0)
+    {
+        <div class="alert alert-warning" role="alert">
+            There are no categories yet. <a href="menu/categories">Add a category</a> first.
+        </div>
+    }
+
+    <form @onsubmit="SaveAsync">
+        @if (_formError is not null)
+        {
+            <div class="alert alert-danger" role="alert">
+                @_formError
+                @if (_fieldErrors.Count > 0)
+                {
+                    <ul class="mb-0 mt-2">
+                        @foreach (var message in _fieldErrors)
+                        {
+                            <li>@message</li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+
+        <fieldset disabled="@(!CanManage)">
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h5 mb-3">Basic details</h2>
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-code">Code</label>
+                            <input id="i-code" class="form-control" placeholder="Made by the system if empty" @bind="_code" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label" for="i-name">Name</label>
+                            <input id="i-name" class="form-control" @bind="_name" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-urdu">Name in Urdu</label>
+                            <input id="i-urdu" class="form-control" dir="rtl" @bind="_nameUrdu" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-cat">Category</label>
+                            <select id="i-cat" class="form-select" @bind="_categoryId">
+                                <option value="">Choose a category...</option>
+                                @foreach (var option in MenuUi.CategoryOptions(_categories))
+                                {
+                                    <option value="@option.Id">@option.Label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="i-type">Type</label>
+                            <select id="i-type" class="form-select" @bind="_itemType">
+                                <option value="Food">Food</option>
+                                <option value="Drink">Drink</option>
+                                <option value="Retail">Retail</option>
+                                <option value="Service">Service</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-station">Kitchen station</label>
+                            <select id="i-station" class="form-select" @bind="_stationId">
+                                <option value="">No station</option>
+                                @foreach (var branchGroup in _stations.GroupBy(s => s.BranchName))
+                                {
+                                    <optgroup label="@branchGroup.Key">
+                                        @foreach (var station in branchGroup)
+                                        {
+                                            <option value="@station.Id">@station.Name</option>
+                                        }
+                                    </optgroup>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="i-sort">Order</label>
+                            <input id="i-sort" type="number" min="0" class="form-control" @bind="_sortOrder" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-kname">Kitchen name</label>
+                            <input id="i-kname" class="form-control" placeholder="Same as the name if empty" @bind="_kitchenName" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-kurdu">Kitchen name in Urdu</label>
+                            <input id="i-kurdu" class="form-control" dir="rtl" @bind="_kitchenNameUrdu" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-color">Tile colour</label>
+                            <div class="input-group">
+                                <span class="input-group-text">
+                                    <span class="d-inline-block rounded-circle border" style="width: 16px; height: 16px; background: @MenuUi.SafeColor(_color);"></span>
+                                </span>
+                                <input id="i-color" class="form-control" placeholder="#D35400 (category colour if empty)" @bind="_color" />
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="i-desc">Description</label>
+                            <textarea id="i-desc" class="form-control" rows="2" @bind="_description"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h5 mb-3">Price and tax</h2>
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-price">Selling price</label>
+                            <input id="i-price" type="number" step="0.01" min="0" class="form-control" disabled="@(_variants.Count > 0)" @bind="_basePrice" />
+                            @if (_variants.Count > 0)
+                            {
+                                <div class="form-text">The price of the default size is used.</div>
+                            }
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-cost">Cost price</label>
+                            <input id="i-cost" type="number" step="0.01" min="0" class="form-control" disabled="@(_variants.Count > 0)" @bind="_costPrice" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-tax">Tax</label>
+                            <select id="i-tax" class="form-select" @bind="_taxRateId">
+                                <option value="">No tax on this item</option>
+                                @foreach (var tax in TaxOptions())
+                                {
+                                    <option value="@tax.Id">@tax.Name (@tax.Rate.ToString("0.##")%)</option>
+                                }
+                            </select>
+                            @if (_taxNote is not null)
+                            {
+                                <div class="form-text">@_taxNote</div>
+                            }
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-prep">Preparation time (minutes)</label>
+                            <input id="i-prep" type="number" min="1" max="600" class="form-control" @bind="_prepTime" />
+                        </div>
+                        <div class="col-12 d-flex flex-wrap gap-4">
+                            <div class="form-check">
+                                <input id="i-inc" class="form-check-input" type="checkbox" disabled="@(_taxRateId is null)" @bind="_priceIncludesTax" />
+                                <label class="form-check-label" for="i-inc">The price already includes tax</label>
+                            </div>
+                            <div class="form-check">
+                                <input id="i-disc" class="form-check-input" type="checkbox" @bind="_allowDiscount" />
+                                <label class="form-check-label" for="i-disc">Discount allowed</label>
+                            </div>
+                            <div class="form-check">
+                                <input id="i-open" class="form-check-input" type="checkbox" @bind="_isOpenPrice" />
+                                <label class="form-check-label" for="i-open">Open price (the cashier types the price)</label>
+                            </div>
+                        </div>
+
+                        @if (PriceChanged)
+                        {
+                            <div class="col-md-8">
+                                <label class="form-label" for="i-reason">Reason for the price change (optional)</label>
+                                <input id="i-reason" class="form-control" maxlength="1000" @bind="_reason" />
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h2 class="h5 mb-0">Sizes</h2>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_isOpenPrice" @onclick="AddVariant">
+                            <i class="bi bi-plus-lg"></i> Add size
+                        </button>
+                    </div>
+
+                    @if (_variants.Count == 0)
+                    {
+                        <div class="text-body-secondary">This item has one price. Add sizes (Small, Medium, Large...) when it has more.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Size</th>
+                                        <th style="width: 10rem;">Price</th>
+                                        <th style="width: 10rem;">Cost</th>
+                                        <th class="text-center" style="width: 6rem;">Default</th>
+                                        <th style="width: 4rem;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var i = 0; i < _variants.Count; i++)
+                                    {
+                                        var index = i;
+                                        var row = _variants[index];
+
+                                        <tr>
+                                            <td><input class="form-control form-control-sm" aria-label="Size name" @bind="row.Name" /></td>
+                                            <td><input type="number" step="0.01" min="0" class="form-control form-control-sm" aria-label="Size price" @bind="row.Price" /></td>
+                                            <td><input type="number" step="0.01" min="0" class="form-control form-control-sm" aria-label="Size cost" @bind="row.Cost" /></td>
+                                            <td class="text-center">
+                                                <input type="radio" name="default-variant" class="form-check-input" aria-label="Default size"
+                                                       checked="@(_defaultIndex == index)" @onchange="() => _defaultIndex = index" />
+                                            </td>
+                                            <td class="text-end">
+                                                <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Remove size" @onclick="() => RemoveVariant(index)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h5 mb-3">Add-ons</h2>
+
+                    @if (_groups.Count == 0)
+                    {
+                        <div class="text-body-secondary">There are no modifier groups yet. <a href="menu/modifiers">Add a group</a> (for example spice level or extra toppings).</div>
+                    }
+                    else
+                    {
+                        <div class="row g-2">
+                            @foreach (var group in _groups)
+                            {
+                                var groupId = group.Id;
+
+                                <div class="col-md-6">
+                                    <div class="form-check">
+                                        <input id="@($"g-{groupId}")" class="form-check-input" type="checkbox"
+                                               checked="@_groupIds.Contains(groupId)"
+                                               @onchange="e => ToggleGroup(groupId, e.Value is true)" />
+                                        <label class="form-check-label" for="@($"g-{groupId}")">
+                                            @group.Name
+                                            <span class="small text-body-secondary">
+                                                (@(group.IsRequired ? "required" : "optional"), choose @RangeText(group), @group.Modifiers.Count choices)
+                                            </span>
+                                            @if (_groupIds.Contains(groupId))
+                                            {
+                                                <span class="badge text-bg-light border ms-1">@(_groupIds.IndexOf(groupId) + 1)</span>
+                                            }
+                                        </label>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="form-text mt-2">The numbers show the order the groups are asked in (the order you tick them).</div>
+                    }
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h5 mb-3">Availability</h2>
+                    <div class="d-flex flex-wrap gap-4">
+                        <div class="form-check">
+                            <input id="i-active" class="form-check-input" type="checkbox" @bind="_isActive" />
+                            <label class="form-check-label" for="i-active">Item is on (off items disappear from the POS)</label>
+                        </div>
+                        <div class="form-check">
+                            <input id="i-pos" class="form-check-input" type="checkbox" @bind="_showOnPos" />
+                            <label class="form-check-label" for="i-pos">Show on the POS</label>
+                        </div>
+                        <div class="form-check">
+                            <input id="i-fav" class="form-check-input" type="checkbox" @bind="_isFavorite" />
+                            <label class="form-check-label" for="i-fav">Favourite</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </fieldset>
+
+        @if (CanManage)
+        {
+            <button type="submit" class="btn btn-primary" disabled="@_saving">@(_saving ? "Saving..." : "Save item")</button>
+            <a class="btn btn-link" href="menu/items">Close</a>
+        }
+    </form>
+
+    @if (!IsNew)
+    {
+        <div class="card mt-4">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Picture</h2>
+
+                @if (!string.IsNullOrEmpty(_image) && _image.StartsWith("data:image/", StringComparison.Ordinal))
+                {
+                    <img src="@_image" alt="Picture of the item" class="img-fluid border rounded mb-3" style="max-height: 200px;" />
+                }
+                else
+                {
+                    <div class="text-body-secondary mb-3">No picture yet.</div>
+                }
+
+                @if (_imageError is not null)
+                {
+                    <div class="alert alert-danger py-2" role="alert">@_imageError</div>
+                }
+
+                @if (CanManage)
+                {
+                    <InputFile class="form-control form-control-sm mb-2" accept="image/png,image/jpeg" OnChange="OnImageSelectedAsync" disabled="@_imageBusy" />
+                    <div class="form-text mb-2">PNG or JPEG, up to 100 KB.</div>
+
+                    @if (!string.IsNullOrEmpty(_image))
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_imageBusy" @onclick="RemoveImageAsync">
+                            @(_imageBusy ? "Please wait..." : "Remove picture")
+                        </button>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Price history</h2>
+
+                @if (_history.Count == 0)
+                {
+                    <div class="text-body-secondary">The price of this item has not been changed yet.</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>When</th>
+                                    <th>Who</th>
+                                    <th>Size</th>
+                                    <th class="text-end">Old price</th>
+                                    <th class="text-end">New price</th>
+                                    <th>Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var change in _history)
+                                {
+                                    <tr>
+                                        <td>@change.ChangedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                        <td>@change.ChangedBy</td>
+                                        <td>@(change.VariantName ?? "Item")</td>
+                                        <td class="text-end">@change.OldPrice.ToString("N2")</td>
+                                        <td class="text-end">@change.NewPrice.ToString("N2")</td>
+                                        <td>@change.Reason</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private const int MaxImageBytes = 100 * 1024;
+
+    private sealed class VariantRow
+    {
+        public Guid? Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public decimal Price { get; set; }
+
+        public decimal Cost { get; set; }
+
+        public decimal OriginalPrice { get; set; }
+    }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private bool _loading = true;
+    private bool _ready;
+    private bool _saving;
+    private bool _lookupsLoaded;
+    private Guid? _loadedFor;
+    private bool _hasLoaded;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private string? _taxNote;
+
+    private List<MenuCategoryDto> _categories = [];
+    private List<StationDto> _stations = [];
+    private List<ModifierGroupDto> _groups = [];
+    private List<TaxRateDto> _taxes = [];
+    private List<PriceHistoryDto> _history = [];
+
+    private string _loadedName = string.Empty;
+    private decimal _loadedPrice;
+
+    private string? _code;
+    private string _name = string.Empty;
+    private string? _nameUrdu;
+    private string? _kitchenName;
+    private string? _kitchenNameUrdu;
+    private string? _description;
+    private Guid? _categoryId;
+    private Guid? _stationId;
+    private string _itemType = "Food";
+    private decimal _basePrice;
+    private decimal _costPrice;
+    private Guid? _taxRateId;
+    private bool _priceIncludesTax;
+    private int? _prepTime;
+    private bool _allowDiscount = true;
+    private bool _isOpenPrice;
+    private bool _isActive = true;
+    private bool _showOnPos = true;
+    private bool _isFavorite;
+    private int _sortOrder;
+    private string? _color;
+    private string? _reason;
+    private readonly List<VariantRow> _variants = [];
+    private int _defaultIndex;
+    private readonly List<Guid> _groupIds = [];
+
+    private string? _image;
+    private bool _imageBusy;
+    private string? _imageError;
+
+    private bool IsNew => Id is null;
+
+    private bool CanManage => Session.Has(Permissions.MenuManage);
+
+    private bool PriceChanged =>
+        !IsNew && (_variants.Count == 0
+            ? _basePrice != _loadedPrice
+            : _variants.Any(v => v.Id.HasValue && v.Price != v.OriginalPrice));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_hasLoaded && _loadedFor == Id)
+        {
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = !_hasLoaded;
+
+        try
+        {
+            if (!_lookupsLoaded)
+            {
+                _categories = (await MenuService.GetCategoriesAsync()).ToList();
+                _stations = (await MenuService.GetStationsAsync()).ToList();
+                _groups = (await MenuService.GetModifierGroupsAsync()).ToList();
+
+                try
+                {
+                    _taxes = (await Settings.GetTaxRatesAsync()).ToList();
+                }
+                catch (ServiceException)
+                {
+                    // Reading taxes needs the settings permission; the item can still be saved without one.
+                    _taxes = [];
+                    _taxNote = "The tax list could not be loaded.";
+                }
+
+                _lookupsLoaded = true;
+            }
+
+            ResetForm();
+
+            if (Id is { } id)
+            {
+                var item = await MenuService.GetItemAsync(id);
+                Fill(item);
+                await LoadImageAndHistoryAsync(id, item.HasImage);
+            }
+
+            _loadedFor = Id;
+            _hasLoaded = true;
+            _ready = true;
+            _error = null;
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _ready = false;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ResetForm()
+    {
+        _loadedName = string.Empty;
+        _loadedPrice = 0;
+        _code = null;
+        _name = string.Empty;
+        _nameUrdu = null;
+        _kitchenName = null;
+        _kitchenNameUrdu = null;
+        _description = null;
+        _categoryId = null;
+        _stationId = null;
+        _itemType = "Food";
+        _basePrice = 0;
+        _costPrice = 0;
+        _taxRateId = null;
+        _priceIncludesTax = false;
+        _prepTime = null;
+        _allowDiscount = true;
+        _isOpenPrice = false;
+        _isActive = true;
+        _showOnPos = true;
+        _isFavorite = false;
+        _sortOrder = 0;
+        _color = null;
+        _reason = null;
+        _variants.Clear();
+        _defaultIndex = 0;
+        _groupIds.Clear();
+        _image = null;
+        _history = [];
+        _formError = null;
+        _fieldErrors = [];
+    }
+
+    private void Fill(MenuItemDto item)
+    {
+        _loadedName = item.Name;
+        _loadedPrice = item.BasePrice;
+        _code = item.Code;
+        _name = item.Name;
+        _nameUrdu = item.NameUrdu;
+        _kitchenName = item.KitchenName;
+        _kitchenNameUrdu = item.KitchenNameUrdu;
+        _description = item.Description;
+        _categoryId = item.CategoryId;
+        _stationId = item.StationId;
+        _itemType = item.ItemType;
+        _basePrice = item.BasePrice;
+        _costPrice = item.CostPrice;
+        _taxRateId = item.TaxRateId;
+        _priceIncludesTax = item.PriceIncludesTax;
+        _prepTime = item.PrepTimeMinutes;
+        _allowDiscount = item.AllowDiscount;
+        _isOpenPrice = item.IsOpenPrice;
+        _isActive = item.IsActive;
+        _showOnPos = item.ShowOnPos;
+        _isFavorite = item.IsFavorite;
+        _sortOrder = item.SortOrder;
+        _color = item.ColorHex;
+
+        _variants.Clear();
+        _variants.AddRange(item.Variants.Select(v => new VariantRow { Id = v.Id, Name = v.Name, Price = v.Price, Cost = v.CostPrice, OriginalPrice = v.Price }));
+        _defaultIndex = Math.Max(0, item.Variants.ToList().FindIndex(v => v.IsDefault));
+
+        _groupIds.Clear();
+        _groupIds.AddRange(item.ModifierGroupIds);
+    }
+
+    private async Task LoadImageAndHistoryAsync(Guid id, bool hasImage)
+    {
+        _history = (await MenuService.GetPriceHistoryAsync(id)).ToList();
+        _image = hasImage ? await MenuService.GetItemImageAsync(id) : null;
+    }
+
+    // Taxes that fit the item type (Drink counts as Food). The tax already chosen is always listed.
+    private IEnumerable<TaxRateDto> TaxOptions()
+    {
+        var wanted = _itemType == "Drink" ? "Food" : _itemType;
+
+        return _taxes.Where(t => t.AppliesTo == "All" || t.AppliesTo == wanted || t.Id == _taxRateId);
+    }
+
+    private static string RangeText(ModifierGroupDto group) =>
+        group.MinSelect == group.MaxSelect
+            ? group.MaxSelect.ToString()
+            : $"{group.MinSelect} to {group.MaxSelect}";
+
+    private void AddVariant()
+    {
+        if (_variants.Count == 0)
+        {
+            _variants.Add(new VariantRow { Name = "Regular", Price = _basePrice, Cost = _costPrice });
+            _defaultIndex = 0;
+            return;
+        }
+
+        _variants.Add(new VariantRow { Name = string.Empty, Price = _variants[^1].Price, Cost = _variants[^1].Cost });
+    }
+
+    private void RemoveVariant(int index)
+    {
+        _variants.RemoveAt(index);
+
+        if (_variants.Count == 0)
+        {
+            _defaultIndex = 0;
+        }
+        else if (index < _defaultIndex)
+        {
+            _defaultIndex--;
+        }
+        else if (index == _defaultIndex)
+        {
+            _defaultIndex = 0;
+        }
+    }
+
+    private void ToggleGroup(Guid groupId, bool selected)
+    {
+        if (selected && !_groupIds.Contains(groupId))
+        {
+            _groupIds.Add(groupId);
+        }
+        else if (!selected)
+        {
+            _groupIds.Remove(groupId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var variants = _variants
+                .Select((v, index) => new ItemVariantDto(v.Id, v.Name, v.Price, v.Cost, index == _defaultIndex, index + 1))
+                .ToList();
+
+            var isNew = IsNew;
+
+            var savedId = await MenuService.SaveItemAsync(new SaveMenuItemRequest(
+                Id, _code, _name, _nameUrdu, _kitchenName, _kitchenNameUrdu, _description,
+                _categoryId ?? Guid.Empty, _stationId, _itemType, _basePrice, _costPrice, _taxRateId, _priceIncludesTax,
+                _prepTime, _allowDiscount, _isOpenPrice, _isActive, _showOnPos, _isFavorite, _sortOrder, _color,
+                variants, _groupIds.ToList(), _reason));
+
+            if (isNew)
+            {
+                // The route changes to the saved item; OnParametersSetAsync loads it and the message stays.
+                _message = "The item was added. You can add a picture now.";
+                Nav.NavigateTo($"menu/items/{savedId}");
+            }
+            else
+            {
+                _message = "The item was saved.";
+                await LoadAsync();
+            }
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OnImageSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+        _imageError = null;
+
+        if (Id is not { } id)
+        {
+            return;
+        }
+
+        var file = e.File;
+
+        if (file.ContentType is not ("image/png" or "image/jpeg"))
+        {
+            _imageError = "Use a PNG or JPEG picture.";
+            return;
+        }
+
+        if (file.Size > MaxImageBytes)
+        {
+            _imageError = "The picture is bigger than 100 KB.";
+            return;
+        }
+
+        _imageBusy = true;
+
+        try
+        {
+            using var stream = file.OpenReadStream(MaxImageBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+
+            var dataUri = $"data:{file.ContentType};base64,{Convert.ToBase64String(buffer.ToArray())}";
+            await MenuService.SetItemImageAsync(id, dataUri);
+
+            _image = dataUri;
+            _message = "The picture was saved.";
+        }
+        catch (ServiceException ex)
+        {
+            _imageError = ex.Message;
+        }
+        catch (IOException)
+        {
+            _imageError = "The picture could not be read. Try again.";
+        }
+        finally
+        {
+            _imageBusy = false;
+        }
+    }
+
+    private async Task RemoveImageAsync()
+    {
+        _message = null;
+        _imageError = null;
+
+        if (Id is not { } id)
+        {
+            return;
+        }
+
+        _imageBusy = true;
+
+        try
+        {
+            await MenuService.SetItemImageAsync(id, null);
+            _image = null;
+            _message = "The picture was removed.";
+        }
+        catch (ServiceException ex)
+        {
+            _imageError = ex.Message;
+        }
+        finally
+        {
+            _imageBusy = false;
+        }
+    }
+}

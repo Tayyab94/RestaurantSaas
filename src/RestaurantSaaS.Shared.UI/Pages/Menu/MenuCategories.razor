@@ -1,0 +1,335 @@
+@page "/menu/categories"
+@attribute [Authorize(Policy = Permissions.MenuView)]
+@inject IMenuService MenuService
+@inject AuthSession Session
+
+<PageTitle>Menu categories | RestoPOS</PageTitle>
+
+<PageHeader Title="Categories" Subtitle="Group your items. A category can have one level of sub-categories">
+    @if (CanManage)
+    {
+        <button type="button" class="btn btn-primary btn-sm" @onclick="StartNew"><i class="bi bi-plus-lg"></i> New category</button>
+    }
+</PageHeader>
+
+<MenuTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_editing)
+{
+    <div class="card mb-3">
+        <form class="card-body" @onsubmit="SaveAsync">
+            <h2 class="h5 mb-3">@(_editId is null ? "New category" : "Edit category")</h2>
+
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @if (_fieldErrors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-2">
+                            @foreach (var message in _fieldErrors)
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="c-name">Name</label>
+                    <input id="c-name" class="form-control" @bind="_name" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="c-urdu">Name in Urdu</label>
+                    <input id="c-urdu" class="form-control" dir="rtl" @bind="_nameUrdu" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="c-parent">Inside category</label>
+                    <select id="c-parent" class="form-select" disabled="@HasChildren" @bind="_parentId">
+                        <option value="">None (top level)</option>
+                        @foreach (var parent in ParentChoices())
+                        {
+                            <option value="@parent.Id">@parent.Name</option>
+                        }
+                    </select>
+                    @if (HasChildren)
+                    {
+                        <div class="form-text">This category has sub-categories, so it stays at the top level.</div>
+                    }
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="c-code">Code</label>
+                    <input id="c-code" class="form-control" @bind="_code" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="c-color">Colour</label>
+                    <div class="input-group">
+                        <span class="input-group-text">
+                            <span class="d-inline-block rounded-circle border" style="width: 16px; height: 16px; background: @MenuUi.SafeColor(_color);"></span>
+                        </span>
+                        <input id="c-color" class="form-control" placeholder="#D35400" @bind="_color" />
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="c-sort">Order</label>
+                    <input id="c-sort" type="number" min="0" class="form-control" @bind="_sortOrder" />
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check">
+                        <input id="c-active" class="form-check-input" type="checkbox" @bind="_isActive" />
+                        <label class="form-check-label" for="c-active">Category is on (off hides its items from the POS)</label>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+            <button type="button" class="btn btn-link btn-sm" @onclick="Cancel">Close</button>
+        </form>
+    </div>
+}
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th style="width: 2rem;"></th>
+                    <th>Category</th>
+                    <th>Code</th>
+                    <th class="text-end">Items</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_categories is null)
+                {
+                    <tr><td colspan="6" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_categories.Count == 0)
+                {
+                    <tr><td colspan="6"><EmptyState Icon="bi-tags" Title="No categories yet" Message="Add a category, or create the sample menu on the Items tab." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var option in MenuUi.CategoryOptions(_categories))
+                    {
+                        var category = _categories.First(c => c.Id == option.Id);
+
+                        <tr class="@(category.IsActive ? string.Empty : "text-body-secondary")">
+                            <td><span class="d-inline-block rounded-circle border" style="width: 14px; height: 14px; background: @MenuUi.SafeColor(category.ColorHex);"></span></td>
+                            <td class="@(category.ParentId is null ? "fw-semibold" : "ps-4")">
+                                @category.Name
+                                @if (!string.IsNullOrEmpty(category.NameUrdu))
+                                {
+                                    <span class="small text-body-secondary ms-2" dir="rtl">@category.NameUrdu</span>
+                                }
+                            </td>
+                            <td>@category.Code</td>
+                            <td class="text-end">@category.ItemCount</td>
+                            <td>@(category.IsActive ? "On" : "Off")</td>
+                            <td class="text-end">
+                                @if (CanManage)
+                                {
+                                    @if (_confirmDeleteId == category.Id)
+                                    {
+                                        <span class="small me-1">Delete this category?</span>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == category.Id)" @onclick="() => DeleteAsync(category)">Yes, delete</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmDeleteId = null">No</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(category)">Edit</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busyId == category.Id)" @onclick="() => ToggleAsync(category)">
+                                            @(category.IsActive ? "Turn off" : "Turn on")
+                                        </button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete category" @onclick="() => AskDelete(category)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<MenuCategoryDto>? _categories;
+    private bool _editing;
+    private bool _saving;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private Guid? _busyId;
+    private Guid? _confirmDeleteId;
+
+    private Guid? _editId;
+    private Guid? _parentId;
+    private string _name = string.Empty;
+    private string? _nameUrdu;
+    private string? _code;
+    private string? _color;
+    private int _sortOrder;
+    private bool _isActive = true;
+
+    private bool CanManage => Session.Has(Permissions.MenuManage);
+
+    // A category that has sub-categories cannot be moved under another one (two levels at most).
+    private bool HasChildren => _editId is { } id && (_categories?.Any(c => c.ParentId == id) ?? false);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _categories = (await MenuService.GetCategoriesAsync()).ToList();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _categories ??= [];
+        }
+    }
+
+    private IEnumerable<MenuCategoryDto> ParentChoices() =>
+        (_categories ?? []).Where(c => c.ParentId is null && c.Id != _editId);
+
+    private void StartNew()
+    {
+        Reset();
+        _editing = true;
+    }
+
+    private void Edit(MenuCategoryDto category)
+    {
+        Reset();
+        _editing = true;
+        _editId = category.Id;
+        _parentId = category.ParentId;
+        _name = category.Name;
+        _nameUrdu = category.NameUrdu;
+        _code = category.Code;
+        _color = category.ColorHex;
+        _sortOrder = category.SortOrder;
+        _isActive = category.IsActive;
+    }
+
+    private void Reset()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _confirmDeleteId = null;
+        _editId = null;
+        _parentId = null;
+        _name = string.Empty;
+        _nameUrdu = null;
+        _code = null;
+        _color = null;
+        _sortOrder = 0;
+        _isActive = true;
+    }
+
+    private void Cancel() => _editing = false;
+
+    private void AskDelete(MenuCategoryDto category)
+    {
+        _message = null;
+        _error = null;
+        _confirmDeleteId = category.Id;
+    }
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var isNew = _editId is null;
+
+            await MenuService.SaveCategoryAsync(new SaveMenuCategoryRequest(
+                _editId, _parentId, _name, _nameUrdu, _code, _color, _sortOrder, _isActive));
+
+            _message = isNew ? "The category was added." : "The category was saved.";
+            _editing = false;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ToggleAsync(MenuCategoryDto category)
+    {
+        _message = null;
+        _error = null;
+        _busyId = category.Id;
+
+        try
+        {
+            await MenuService.SaveCategoryAsync(new SaveMenuCategoryRequest(
+                category.Id, category.ParentId, category.Name, category.NameUrdu, category.Code, category.ColorHex, category.SortOrder, !category.IsActive));
+
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private async Task DeleteAsync(MenuCategoryDto category)
+    {
+        _message = null;
+        _error = null;
+        _busyId = category.Id;
+
+        try
+        {
+            await MenuService.DeleteCategoryAsync(category.Id);
+            _message = "The category was deleted.";
+            _confirmDeleteId = null;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _confirmDeleteId = null;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+}

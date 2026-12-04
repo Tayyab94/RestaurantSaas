@@ -1,0 +1,340 @@
+@page "/menu/modifiers"
+@attribute [Authorize(Policy = Permissions.MenuView)]
+@inject IMenuService MenuService
+@inject AuthSession Session
+
+<PageTitle>Modifiers | RestoPOS</PageTitle>
+
+<PageHeader Title="Modifiers" Subtitle="Add-on groups such as spice level or extra toppings. One group can be used by many items">
+    @if (CanManage)
+    {
+        <button type="button" class="btn btn-primary btn-sm" @onclick="StartNew"><i class="bi bi-plus-lg"></i> New group</button>
+    }
+</PageHeader>
+
+<MenuTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_editing)
+{
+    <div class="card mb-3">
+        <form class="card-body" @onsubmit="SaveAsync">
+            <h2 class="h5 mb-3">@(_editId is null ? "New modifier group" : "Edit modifier group")</h2>
+
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @if (_fieldErrors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-2">
+                            @foreach (var message in _fieldErrors)
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="g-name">Group name</label>
+                    <input id="g-name" class="form-control" @bind="_name" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="g-min">Least choices</label>
+                    <input id="g-min" type="number" min="0" max="50" class="form-control" @bind="_min" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="g-max">Most choices</label>
+                    <input id="g-max" type="number" min="1" max="50" class="form-control" @bind="_max" />
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check">
+                        <input id="g-required" class="form-check-input" type="checkbox" @bind="_required" @bind:after="OnRequiredChanged" />
+                        <label class="form-check-label" for="g-required">Compulsory (the guest must choose)</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h3 class="h6 mb-0">Choices</h3>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="AddChoice"><i class="bi bi-plus-lg"></i> Add choice</button>
+            </div>
+
+            <div class="table-responsive mb-3">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Name in Urdu</th>
+                            <th style="width: 10rem;">Extra price</th>
+                            <th class="text-center" style="width: 6rem;">Default</th>
+                            <th style="width: 4rem;"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < _choices.Count; i++)
+                        {
+                            var index = i;
+                            var row = _choices[index];
+
+                            <tr>
+                                <td><input class="form-control form-control-sm" aria-label="Choice name" @bind="row.Name" /></td>
+                                <td><input class="form-control form-control-sm" dir="rtl" aria-label="Choice name in Urdu" @bind="row.NameUrdu" /></td>
+                                <td><input type="number" step="0.01" min="0" class="form-control form-control-sm" aria-label="Extra price" @bind="row.Price" /></td>
+                                <td class="text-center"><input type="checkbox" class="form-check-input" aria-label="Default choice" @bind="row.IsDefault" /></td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Remove choice" @onclick="() => RemoveChoice(index)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+            <button type="button" class="btn btn-link btn-sm" @onclick="Cancel">Close</button>
+        </form>
+    </div>
+}
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th>Group</th>
+                    <th>Rule</th>
+                    <th>Choices</th>
+                    <th class="text-end">Items</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_groups is null)
+                {
+                    <tr><td colspan="5" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_groups.Count == 0)
+                {
+                    <tr><td colspan="5"><EmptyState Icon="bi-sliders" Title="No modifier groups yet" Message="Add a group, or create the sample menu on the Items tab." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var group in _groups)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@group.Name</td>
+                            <td>
+                                @(group.IsRequired ? "Compulsory" : "Optional"),
+                                @(group.MinSelect == group.MaxSelect ? $"choose {group.MaxSelect}" : $"choose {group.MinSelect} to {group.MaxSelect}")
+                            </td>
+                            <td class="small">
+                                @(string.Join(", ", group.Modifiers.Select(m => m.Price > 0 ? $"{m.Name} (+{m.Price:0.##})" : m.Name)))
+                            </td>
+                            <td class="text-end">@group.ItemCount</td>
+                            <td class="text-end">
+                                @if (CanManage)
+                                {
+                                    @if (_confirmDeleteId == group.Id)
+                                    {
+                                        <span class="small me-1">Delete this group?</span>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == group.Id)" @onclick="() => DeleteAsync(group)">Yes, delete</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmDeleteId = null">No</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(group)">Edit</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete group" @onclick="() => AskDelete(group)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private sealed class ChoiceRow
+    {
+        public Guid? Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string? NameUrdu { get; set; }
+
+        public decimal Price { get; set; }
+
+        public bool IsDefault { get; set; }
+    }
+
+    private List<ModifierGroupDto>? _groups;
+    private bool _editing;
+    private bool _saving;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private Guid? _busyId;
+    private Guid? _confirmDeleteId;
+
+    private Guid? _editId;
+    private string _name = string.Empty;
+    private int _min;
+    private int _max = 1;
+    private bool _required;
+    private List<ChoiceRow> _choices = [];
+
+    private bool CanManage => Session.Has(Permissions.MenuManage);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _groups = (await MenuService.GetModifierGroupsAsync()).ToList();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _groups ??= [];
+        }
+    }
+
+    private void StartNew()
+    {
+        Reset();
+        _choices.Add(new ChoiceRow());
+        _editing = true;
+    }
+
+    private void Edit(ModifierGroupDto group)
+    {
+        Reset();
+        _editing = true;
+        _editId = group.Id;
+        _name = group.Name;
+        _min = group.MinSelect;
+        _max = group.MaxSelect;
+        _required = group.IsRequired;
+        _choices = group.Modifiers
+            .Select(m => new ChoiceRow { Id = m.Id, Name = m.Name, NameUrdu = m.NameUrdu, Price = m.Price, IsDefault = m.IsDefault })
+            .ToList();
+    }
+
+    private void Reset()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _confirmDeleteId = null;
+        _editId = null;
+        _name = string.Empty;
+        _min = 0;
+        _max = 1;
+        _required = false;
+        _choices = [];
+    }
+
+    private void Cancel() => _editing = false;
+
+    // A compulsory group asks for at least one choice.
+    private void OnRequiredChanged()
+    {
+        if (_required && _min < 1)
+        {
+            _min = 1;
+
+            if (_max < 1)
+            {
+                _max = 1;
+            }
+        }
+    }
+
+    private void AddChoice() => _choices.Add(new ChoiceRow());
+
+    private void RemoveChoice(int index) => _choices.RemoveAt(index);
+
+    private void AskDelete(ModifierGroupDto group)
+    {
+        _message = null;
+        _error = null;
+        _confirmDeleteId = group.Id;
+    }
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var isNew = _editId is null;
+
+            var modifiers = _choices
+                .Select((c, index) => new ModifierDto(c.Id, c.Name, c.NameUrdu, c.Price, c.IsDefault, index + 1))
+                .ToList();
+
+            await MenuService.SaveModifierGroupAsync(new SaveModifierGroupRequest(_editId, _name, _min, _max, _required, modifiers));
+
+            _message = isNew ? "The modifier group was added." : "The modifier group was saved.";
+            _editing = false;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(ModifierGroupDto group)
+    {
+        _message = null;
+        _error = null;
+        _busyId = group.Id;
+
+        try
+        {
+            await MenuService.DeleteModifierGroupAsync(group.Id);
+            _message = "The modifier group was deleted.";
+            _confirmDeleteId = null;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _confirmDeleteId = null;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+}
