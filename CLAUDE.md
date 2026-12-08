@@ -176,12 +176,22 @@ Read `docs/M06-Menu-Management.md` before touching the menu. **M06 needs one mig
 - **Rules:** items are switched off, never deleted. A price change writes `MenuItemPriceHistory`. `IsAvailable` belongs to the kitchen (M14). The `menu` onboarding step is automatic.
 - **Open point:** `Station` is a branch table but `MenuItem.StationId` is business-wide (see the M06 doc).
 
+## 12b. Tables (M07) in short
+
+Read `docs/M07-Tables.md` before touching tables. **No schema change, so no migration.**
+
+- **Screens** (`Shared.UI/Pages/Tables`): floor map (`/tables`, Table.View) and floors and tables (`/tables/manage`, Table.Manage). `TableTabs` is the small tab bar.
+- **Service:** `ITableService` (Contracts), `LocalTableService`, `RemoteTableService`, `TableEndpoints` (`/api/v1/tables/...`). Use cases are in `Application/Features/Tables`.
+- **Reuse, do not rebuild:** M09 and M11 change a table's status only through `TableStatusService` (`OccupyAsync`, `BillingAsync`, `ReleaseAsync`). It changes the row but does not save; save it together with the order.
+- **Rules:** Free and Reserved are set by hand; Occupied and Billing come from orders. A table with an open order (`CurrentOrderId`) cannot be changed by hand. A table is deleted (soft) only when Free with no open order. The `tables` onboarding step is automatic.
+
 ## 13. Where we are
 
-Modules M00 to M06 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M07 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
 - **Word documents are older than the code:** `FRS.docx` and `Module_Status.docx` (v1.0) still show M04 and M05 as not done. This file is the newer truth until they are rebuilt.
 - **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). **Not yet built or run**: the owner builds, creates the migration (both databases) and sends errors. Manual checks are in `docs/M06-Menu-Management.md`.
-- **Next module: M07 Tables**, then M08 Customers to finish Sprint S3.
+- **M07 Tables:** written (floors, tables, bulk add, floor map with colours and auto-refresh, manual Free/Reserved, test statuses, `TableStatusService` for M09/M11). **Not yet built or run.** Manual checks are in `docs/M07-Tables.md`.
+- **Next module: M08 Customers** to finish Sprint S3.
