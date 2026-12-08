@@ -1,0 +1,275 @@
+@page "/tables"
+@attribute [Authorize(Policy = Permissions.TableView)]
+@implements IDisposable
+@inject ITableService TableService
+@inject AuthSession Session
+
+<PageTitle>Tables | RestoPOS</PageTitle>
+
+<PageHeader Title="Tables" Subtitle="Floor map. Colours follow the orders">
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_loading" @onclick="() => LoadAsync(false)">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+</PageHeader>
+
+<TableTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (Branches.Count > 1)
+{
+    <div class="row mb-3">
+        <div class="col-sm-6 col-md-4">
+            <label class="form-label" for="map-branch">Branch</label>
+            <select id="map-branch" class="form-select" value="@_branchId" @onchange="OnBranchChanged">
+                @foreach (var branch in Branches)
+                {
+                    <option value="@branch.Id">@branch.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+}
+
+@if (_map is null)
+{
+    <p class="text-body-secondary">Loading...</p>
+}
+else if (_map.Floors.Count == 0)
+{
+    <div class="card"><div class="card-body">
+        <EmptyState Icon="bi-grid-3x3-gap" Title="No floors yet"
+                    Message="@(Session.Has(Permissions.TableManage) ? "Open Floors and tables to add a floor and its tables." : "Ask a manager to add the floors and tables.")" />
+    </div></div>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-3 mb-3 small" aria-label="Status legend">
+        @foreach (var status in Statuses)
+        {
+            <span><span class="status-dot @TableUi.StatusClass(status)"></span>@status: <strong>@Count(status)</strong></span>
+        }
+    </div>
+
+    <ul class="nav nav-pills flex-wrap gap-1 mb-3" aria-label="Floors">
+        @foreach (var floor in _map.Floors)
+        {
+            var id = floor.Id;
+            <li class="nav-item">
+                <button type="button" class="nav-link py-1 px-3 @(id == CurrentFloor?.Id ? "active" : "")" @onclick="() => SelectFloor(id)">
+                    @floor.Name <span class="badge text-bg-light ms-1">@floor.Tables.Count</span>
+                </button>
+            </li>
+        }
+    </ul>
+
+    @if (CurrentFloor is { } current)
+    {
+        @if (current.Tables.Count == 0)
+        {
+            <div class="card"><div class="card-body"><EmptyState Icon="bi-grid-3x3-gap" Title="No tables on this floor" /></div></div>
+        }
+        else
+        {
+            <div class="table-grid">
+                @foreach (var tab1 in current.Tables)
+                {
+                    var id = tab1.Id;
+                    <button type="button"
+                            class="table-tile @TableUi.StatusClass(tab1.Status) @TableUi.ShapeClass(tab1.Shape) @(id == _selectedId ? "selected" : "")"
+                            aria-label="Table @tab1.TableNumber, @tab1.Status"
+                            @onclick="() => Select(id)">
+                        <span class="tile-number">@tab1.TableNumber</span>
+                        @if (!string.IsNullOrEmpty(tab1.Name))
+                        {
+                            <span class="tile-name">@tab1.Name</span>
+                        }
+                        <span class="tile-status">@tab1.Status</span>
+                        <span class="tile-info">
+                            @TileInfo(tab1)
+                        </span>
+                    </button>
+                }
+            </div>
+        }
+    }
+
+    @if (Selected is { } table)
+    {
+        <div class="card mt-3">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <h2 class="h5 mb-1">Table @table.TableNumber @(string.IsNullOrEmpty(table.Name) ? "" : "· " + table.Name)</h2>
+                        <div class="small text-body-secondary">
+                            <span class="status-dot @TableUi.StatusClass(table.Status)"></span>@table.Status · @table.Capacity seats
+                            @if (table.OccupiedSinceUtc is not null)
+                            {
+                                <span> · open for @TableUi.Elapsed(table.OccupiedSinceUtc)</span>
+                            }
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => _selectedId = null">Close</button>
+                </div>
+
+                @if (CanManage)
+                {
+                    @if (table.CurrentOrderId is not null)
+                    {
+                        <p class="small text-body-secondary mt-3 mb-0">This table has an open order. Its status follows the order.</p>
+                    }
+                    else
+                    {
+                        <div class="mt-3 d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(_busy || table.Status == "Reserved")" @onclick='() => SetAsync(table, "Reserved", false)'>Reserve</button>
+                            <button type="button" class="btn btn-outline-success btn-sm" disabled="@(_busy || table.Status == "Free")" @onclick='() => SetAsync(table, "Free", false)'>Mark free</button>
+                        </div>
+
+                        <div class="mt-3 pt-3 border-top">
+                            <div class="small text-body-secondary mb-2">Test only: shows the colour before orders exist (no order is created)</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || table.Status == "Occupied")" @onclick='() => SetAsync(table, "Occupied", true)'>Test: Occupied</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || table.Status == "Billing")" @onclick='() => SetAsync(table, "Billing", true)'>Test: Billing</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly string[] Statuses = ["Free", "Occupied", "Reserved", "Billing"];
+
+    private FloorMapDto? _map;
+    private Guid _branchId;
+    private Guid? _floorId;
+    private Guid? _selectedId;
+    private string? _message;
+    private string? _error;
+    private bool _loading;
+    private bool _busy;
+    private System.Threading.Timer? _timer;
+
+    private bool CanManage => Session.Has(Permissions.TableManage);
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    private FloorMapFloorDto? CurrentFloor =>
+        _map?.Floors.FirstOrDefault(f => f.Id == _floorId) ?? _map?.Floors.FirstOrDefault();
+
+    private FloorMapTableDto? Selected =>
+        _selectedId is { } id ? _map?.Floors.SelectMany(f => f.Tables).FirstOrDefault(t => t.Id == id) : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var branches = Branches;
+        _branchId = (branches.FirstOrDefault(b => b.IsDefault) ?? branches.FirstOrDefault())?.Id ?? Guid.Empty;
+
+        await LoadAsync(false);
+
+        // The map refreshes itself every 15 seconds, so a waiter sees the colours change.
+        _timer = new System.Threading.Timer(_ => _ = InvokeAsync(async () =>
+        {
+            await LoadAsync(true);
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private static string TileInfo(FloorMapTableDto table)
+    {
+        if (table.OccupiedSinceUtc is null)
+        {
+            return table.Capacity + " seats";
+        }
+
+        var elapsed = TableUi.Elapsed(table.OccupiedSinceUtc);
+        return table.GuestCount is { } guests ? guests + " guests · " + elapsed : elapsed;
+    }
+
+    private int Count(string status) => _map?.Floors.Sum(f => f.Tables.Count(t => t.Status == status)) ?? 0;
+
+    private async Task LoadAsync(bool quiet)
+    {
+        if (_loading || _branchId == Guid.Empty)
+        {
+            _map ??= new FloorMapDto(_branchId, []);
+            return;
+        }
+
+        _loading = true;
+
+        try
+        {
+            _map = await TableService.GetFloorMapAsync(_branchId);
+            _error = null;
+        }
+        catch (ServiceException ex)
+        {
+            // A refresh in the background must not wipe a good map; show the problem and keep the last data.
+            _error = ex.Message;
+            _map ??= new FloorMapDto(_branchId, []);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnBranchChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id))
+        {
+            _branchId = id;
+            _floorId = null;
+            _selectedId = null;
+            _map = null;
+            await LoadAsync(false);
+        }
+    }
+
+    private void SelectFloor(Guid id)
+    {
+        _floorId = id;
+        _selectedId = null;
+    }
+
+    private void Select(Guid id)
+    {
+        _message = null;
+        _selectedId = _selectedId == id ? null : id;
+    }
+
+    private async Task SetAsync(FloorMapTableDto table, string status, bool isTest)
+    {
+        _message = null;
+        _error = null;
+        _busy = true;
+
+        try
+        {
+            await TableService.SetTableStatusAsync(table.Id, status, isTest);
+            _message = $"Table {table.TableNumber} is now {status}.";
+            await LoadAsync(false);
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

@@ -1,0 +1,513 @@
+@page "/tables/manage"
+@attribute [Authorize(Policy = Permissions.TableManage)]
+@inject ITableService TableService
+@inject AuthSession Session
+
+<PageTitle>Floors and tables | RestoPOS</PageTitle>
+
+<PageHeader Title="Floors and tables" Subtitle="Add the floors of a branch and the tables on them">
+    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(_floors is null || _floors.Count == 0)" @onclick="StartBulk"><i class="bi bi-collection"></i> Add many tables</button>
+    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(_floors is null || _floors.Count == 0)" @onclick="StartTable"><i class="bi bi-plus-lg"></i> New table</button>
+    <button type="button" class="btn btn-primary btn-sm" @onclick="StartFloor"><i class="bi bi-plus-lg"></i> New floor</button>
+</PageHeader>
+
+<TableTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (Branches.Count > 1)
+{
+    <div class="row mb-3">
+        <div class="col-sm-6 col-md-4">
+            <label class="form-label" for="m-branch">Branch</label>
+            <select id="m-branch" class="form-select" value="@_branchId" @onchange="OnBranchChanged">
+                @foreach (var branch in Branches)
+                {
+                    <option value="@branch.Id">@branch.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+}
+
+@if (_form != Form.None)
+{
+    <div class="card mb-3">
+        <form class="card-body" @onsubmit="SaveAsync">
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @foreach (var message in _fieldErrors)
+                    {
+                        <div>@message</div>
+                    }
+                </div>
+            }
+
+            @if (_form == Form.Floor)
+            {
+                <h2 class="h6 mb-3">@(_floorId is null ? "New floor" : "Edit floor")</h2>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label" for="f-name">Name</label>
+                        <input id="f-name" class="form-control" placeholder="Ground floor" @bind="_floorName" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="f-order">Order</label>
+                        <input id="f-order" type="number" min="0" class="form-control" @bind="_floorOrder" />
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input id="f-active" type="checkbox" class="form-check-input" @bind="_floorActive" />
+                            <label class="form-check-label" for="f-active">Show on the floor map</label>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_form == Form.Table)
+            {
+                <h2 class="h6 mb-3">@(_tableId is null ? "New table" : "Edit table")</h2>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label" for="t-floor">Floor</label>
+                        <select id="t-floor" class="form-select" @bind="_tableFloorId">
+                            <option value="@Guid.Empty">Choose a floor...</option>
+                            @foreach (var floor in _floors ?? [])
+                            {
+                                <option value="@floor.Id">@floor.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="t-number">Number</label>
+                        <input id="t-number" class="form-control" placeholder="T1" @bind="_tableNumber" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="t-name">Name (optional)</label>
+                        <input id="t-name" class="form-control" @bind="_tableName" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="t-seats">Seats</label>
+                        <input id="t-seats" type="number" min="1" max="100" class="form-control" @bind="_tableCapacity" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="t-shape">Shape</label>
+                        <select id="t-shape" class="form-select" @bind="_tableShape">
+                            @foreach (var shape in TableUi.Shapes)
+                            {
+                                <option value="@shape">@shape</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <h2 class="h6 mb-1">Add many tables</h2>
+                <p class="small text-body-secondary">For example prefix T, from 1, count 10 makes T1 to T10. Numbers that already exist are skipped.</p>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label" for="b-floor">Floor</label>
+                        <select id="b-floor" class="form-select" @bind="_bulkFloorId">
+                            <option value="@Guid.Empty">Choose a floor...</option>
+                            @foreach (var floor in _floors ?? [])
+                            {
+                                <option value="@floor.Id">@floor.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="b-prefix">Prefix</label>
+                        <input id="b-prefix" class="form-control" @bind="_bulkPrefix" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="b-from">From</label>
+                        <input id="b-from" type="number" min="0" class="form-control" @bind="_bulkFrom" />
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label" for="b-count">Count</label>
+                        <input id="b-count" type="number" min="1" max="100" class="form-control" @bind="_bulkCount" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="b-seats">Seats</label>
+                        <input id="b-seats" type="number" min="1" max="100" class="form-control" @bind="_bulkCapacity" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="b-shape">Shape</label>
+                        <select id="b-shape" class="form-select" @bind="_bulkShape">
+                            @foreach (var shape in TableUi.Shapes)
+                            {
+                                <option value="@shape">@shape</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            }
+
+            <button type="submit" class="btn btn-primary btn-sm" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+            <button type="button" class="btn btn-link btn-sm" @onclick="Cancel">Close</button>
+        </form>
+    </div>
+}
+
+<div class="card mb-4">
+    <div class="card-header fw-semibold">Floors</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th>Floor</th>
+                    <th>Tables</th>
+                    <th>On the map</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_floors is null)
+                {
+                    <tr><td colspan="4" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_floors.Count == 0)
+                {
+                    <tr><td colspan="4"><EmptyState Icon="bi-layers" Title="No floors yet" Message="Add a floor first (for example Ground floor), then its tables." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var floor in _floors)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@floor.Name</td>
+                            <td>@floor.TableCount</td>
+                            <td>@(floor.IsActive ? "Yes" : "No")</td>
+                            <td class="text-end">
+                                @if (_confirmFloorId == floor.Id)
+                                {
+                                    <span class="small me-1">Delete this floor?</span>
+                                    <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == floor.Id)" @onclick="() => DeleteFloorAsync(floor)">Yes, delete</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmFloorId = null">No</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => EditFloor(floor)">Edit</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete floor" @onclick="() => AskDeleteFloor(floor)"><i class="bi bi-trash"></i></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header fw-semibold">Tables</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Name</th>
+                    <th>Floor</th>
+                    <th>Seats</th>
+                    <th>Shape</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_tables is null)
+                {
+                    <tr><td colspan="7" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_tables.Count == 0)
+                {
+                    <tr><td colspan="7"><EmptyState Icon="bi-grid-3x3-gap" Title="No tables yet" Message="Use New table, or Add many tables to make T1 to T10 in one step." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var table in _tables)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@table.TableNumber</td>
+                            <td>@table.Name</td>
+                            <td>@table.FloorName</td>
+                            <td>@table.Capacity</td>
+                            <td>@table.Shape</td>
+                            <td><span class="status-dot @TableUi.StatusClass(table.Status)"></span>@table.Status</td>
+                            <td class="text-end">
+                                @if (_confirmTableId == table.Id)
+                                {
+                                    <span class="small me-1">Delete this table?</span>
+                                    <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == table.Id)" @onclick="() => DeleteTableAsync(table)">Yes, delete</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmTableId = null">No</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => EditTable(table)">Edit</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete table" @onclick="() => AskDeleteTable(table)"><i class="bi bi-trash"></i></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private enum Form { None, Floor, Table, Bulk }
+
+    private List<FloorDto>? _floors;
+    private List<TableDto>? _tables;
+    private Guid _branchId;
+    private Form _form = Form.None;
+    private bool _saving;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private Guid? _busyId;
+    private Guid? _confirmFloorId;
+    private Guid? _confirmTableId;
+
+    private Guid? _floorId;
+    private string _floorName = string.Empty;
+    private int _floorOrder;
+    private bool _floorActive = true;
+
+    private Guid? _tableId;
+    private Guid _tableFloorId;
+    private string _tableNumber = string.Empty;
+    private string? _tableName;
+    private int _tableCapacity = 4;
+    private string _tableShape = "Square";
+
+    private Guid _bulkFloorId;
+    private string? _bulkPrefix = "T";
+    private int _bulkFrom = 1;
+    private int _bulkCount = 10;
+    private int _bulkCapacity = 4;
+    private string _bulkShape = "Square";
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var branches = Branches;
+        _branchId = (branches.FirstOrDefault(b => b.IsDefault) ?? branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_branchId == Guid.Empty)
+        {
+            _floors = [];
+            _tables = [];
+            return;
+        }
+
+        try
+        {
+            _floors = (await TableService.GetFloorsAsync(_branchId)).ToList();
+            _tables = (await TableService.GetTablesAsync(_branchId)).ToList();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _floors ??= [];
+            _tables ??= [];
+        }
+    }
+
+    private async Task OnBranchChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id))
+        {
+            _branchId = id;
+            _form = Form.None;
+            _floors = null;
+            _tables = null;
+            await LoadAsync();
+        }
+    }
+
+    private void ResetMessages()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _confirmFloorId = null;
+        _confirmTableId = null;
+    }
+
+    private Guid OnlyFloorId => _floors is { Count: 1 } ? _floors[0].Id : Guid.Empty;
+
+    private void StartFloor()
+    {
+        ResetMessages();
+        _floorId = null;
+        _floorName = string.Empty;
+        _floorOrder = 0;
+        _floorActive = true;
+        _form = Form.Floor;
+    }
+
+    private void EditFloor(FloorDto floor)
+    {
+        ResetMessages();
+        _floorId = floor.Id;
+        _floorName = floor.Name;
+        _floorOrder = floor.SortOrder;
+        _floorActive = floor.IsActive;
+        _form = Form.Floor;
+    }
+
+    private void StartTable()
+    {
+        ResetMessages();
+        _tableId = null;
+        _tableFloorId = OnlyFloorId;
+        _tableNumber = string.Empty;
+        _tableName = null;
+        _tableCapacity = 4;
+        _tableShape = "Square";
+        _form = Form.Table;
+    }
+
+    private void EditTable(TableDto table)
+    {
+        ResetMessages();
+        _tableId = table.Id;
+        _tableFloorId = table.FloorId;
+        _tableNumber = table.TableNumber;
+        _tableName = table.Name;
+        _tableCapacity = table.Capacity;
+        _tableShape = table.Shape;
+        _form = Form.Table;
+    }
+
+    private void StartBulk()
+    {
+        ResetMessages();
+        _bulkFloorId = OnlyFloorId;
+        _bulkPrefix = "T";
+        _bulkFrom = 1;
+        _bulkCount = 10;
+        _bulkCapacity = 4;
+        _bulkShape = "Square";
+        _form = Form.Bulk;
+    }
+
+    private void Cancel() => _form = Form.None;
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            switch (_form)
+            {
+                case Form.Floor:
+                    var isNewFloor = _floorId is null;
+                    await TableService.SaveFloorAsync(new SaveFloorRequest(_floorId, _branchId, _floorName, _floorOrder, _floorActive));
+                    _message = isNewFloor ? "The floor was added." : "The floor was saved.";
+                    break;
+
+                case Form.Table:
+                    var isNewTable = _tableId is null;
+                    await TableService.SaveTableAsync(new SaveTableRequest(_tableId, _branchId, _tableFloorId, _tableNumber, _tableName, _tableCapacity, _tableShape));
+                    _message = isNewTable ? "The table was added." : "The table was saved.";
+                    break;
+
+                case Form.Bulk:
+                    var result = await TableService.AddTablesAsync(new AddTablesRequest(_branchId, _bulkFloorId, _bulkPrefix, _bulkFrom, _bulkCount, _bulkCapacity, _bulkShape));
+                    _message = result.Skipped > 0
+                        ? $"{result.Created} tables were added. {result.Skipped} already existed and were skipped."
+                        : $"{result.Created} tables were added.";
+                    break;
+            }
+
+            _form = Form.None;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDeleteFloor(FloorDto floor)
+    {
+        ResetMessages();
+        _confirmFloorId = floor.Id;
+    }
+
+    private void AskDeleteTable(TableDto table)
+    {
+        ResetMessages();
+        _confirmTableId = table.Id;
+    }
+
+    private async Task DeleteFloorAsync(FloorDto floor)
+    {
+        _busyId = floor.Id;
+
+        try
+        {
+            await TableService.DeleteFloorAsync(floor.Id);
+            _message = "The floor was deleted.";
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _confirmFloorId = null;
+            _busyId = null;
+        }
+    }
+
+    private async Task DeleteTableAsync(TableDto table)
+    {
+        _busyId = table.Id;
+
+        try
+        {
+            await TableService.DeleteTableAsync(table.Id);
+            _message = "The table was deleted.";
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _confirmTableId = null;
+            _busyId = null;
+        }
+    }
+}

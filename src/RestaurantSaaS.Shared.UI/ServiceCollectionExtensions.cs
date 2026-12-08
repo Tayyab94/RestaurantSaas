@@ -60,6 +60,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILicenseService, RemoteLicenseService>();
         services.AddScoped<ISettingsService, RemoteSettingsService>();
         services.AddScoped<IMenuService, RemoteMenuService>();
+        services.AddScoped<ITableService, RemoteTableService>();
 
         return services;
     }

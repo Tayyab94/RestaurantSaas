@@ -1,0 +1,9 @@
+@inject AuthSession Session
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-3" aria-label="Table sections">
+    <li class="nav-item"><NavLink class="nav-link py-1 px-3" href="tables" Match="NavLinkMatch.All">Floor map</NavLink></li>
+    @if (Session.Has(Permissions.TableManage))
+    {
+        <li class="nav-item"><NavLink class="nav-link py-1 px-3" href="tables/manage" Match="NavLinkMatch.Prefix">Floors and tables</NavLink></li>
+    }
+</ul>

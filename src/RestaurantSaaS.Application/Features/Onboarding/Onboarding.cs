@@ -22,12 +22,13 @@ public static class OnboardingSteps
     public const string BusinessInfoKey = "business-info";
     public const string BranchKey = "branch";
     public const string MenuKey = "menu";
+    public const string TablesKey = "tables";
 
     public static IReadOnlyList<OnboardingStepDefinition> All { get; } =
     [
         new(BusinessInfoKey, "Business information", "Check your business name, address, currency and tax details.", "settings/business", IsAutomatic: true),
         new(BranchKey, "Branch details", "Add the address and opening hours of your branch.", "settings/branches", IsAutomatic: true),
-        new("tables", "Tables and floors", "Draw your floors and add your tables.", null),
+        new(TablesKey, "Tables and floors", "Add your floors and your tables.", "tables/manage", IsAutomatic: true),
         new(MenuKey, "Menu", "Add your categories, items and prices.", "menu/items", IsAutomatic: true),
         new(UsersKey, "Staff users", "Add your manager, cashiers and waiters.", "admin/users", IsAutomatic: true),
         new("printers", "Printers", "Connect the receipt and kitchen printers.", null),
