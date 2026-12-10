@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<ISettingsService, LocalSettingsService>();
         services.AddScoped<IMenuService, LocalMenuService>();
         services.AddScoped<ITableService, LocalTableService>();
+        services.AddScoped<ICustomerService, LocalCustomerService>();
         return services;
     }
 }

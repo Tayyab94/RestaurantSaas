@@ -1,0 +1,379 @@
+@page "/customers/new"
+@page "/customers/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.CustomerView)]
+@inject ICustomerService CustomerService
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? "New customer" : "Customer") | RestoPOS</PageTitle>
+
+<PageHeader Title="@(IsNew ? "New customer" : _loadedName)" Subtitle="@(IsNew ? "Add a customer with phone number and addresses" : _loadedCode)">
+    <a class="btn btn-outline-secondary btn-sm" href="customers"><i class="bi bi-arrow-left"></i> Back to customers</a>
+</PageHeader>
+
+<CustomerTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="text-center py-5 text-body-secondary">Loading...</div>
+}
+else if (!_ready)
+{
+    <EmptyState Icon="bi-exclamation-circle" Title="The customer could not be opened" />
+}
+else
+{
+    <form @onsubmit="SaveAsync">
+        <fieldset disabled="@(!CanManage)">
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @if (_fieldErrors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-2">
+                            @foreach (var message in _fieldErrors)
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h5 mb-3">Details</h2>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="c-name">Name</label>
+                            <input id="c-name" class="form-control" maxlength="200" @bind="_name" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="c-phone">Phone</label>
+                            <input id="c-phone" type="tel" class="form-control" maxlength="30" placeholder="0300 1234567" @bind="_phone" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="c-phone2">Second phone (optional)</label>
+                            <input id="c-phone2" type="tel" class="form-control" maxlength="30" @bind="_phone2" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="c-email">Email (optional)</label>
+                            <input id="c-email" type="email" class="form-control" maxlength="256" @bind="_email" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="c-group">Group</label>
+                            <select id="c-group" class="form-select" @bind="_groupId">
+                                <option value="">No group</option>
+                                @foreach (var group in _groups)
+                                {
+                                    <option value="@group.Id">@group.Name@(group.DiscountPercent is { } d ? $" ({d:0.##}% off)" : string.Empty)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="c-birthday">Birthday (optional)</label>
+                            <input id="c-birthday" type="date" class="form-control" @bind="_birthday" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="c-notes">Notes (optional)</label>
+                            <textarea id="c-notes" class="form-control" rows="2" maxlength="1000" @bind="_notes"></textarea>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input id="c-blocked" class="form-check-input" type="checkbox" role="switch" @bind="_isBlocked" />
+                                <label class="form-check-label" for="c-blocked">Blocked (cannot be attached to new orders)</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 class="h5 mb-0">Addresses</h2>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_addresses.Count >= MaxAddresses)" @onclick="AddAddress">
+                            <i class="bi bi-plus-lg"></i> Add address
+                        </button>
+                    </div>
+
+                    @if (_addresses.Count == 0)
+                    {
+                        <p class="text-body-secondary mb-0">No address yet. Addresses are used for delivery orders.</p>
+                    }
+
+                    @foreach (var row in _addresses)
+                    {
+                        <div class="row g-2 align-items-end border-bottom pb-3 mb-3" @key="row">
+                            <div class="col-md-2">
+                                <label class="form-label small">Label</label>
+                                <input class="form-control form-control-sm" maxlength="50" placeholder="Home" @bind="row.Label" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small">Address</label>
+                                <input class="form-control form-control-sm" maxlength="500" @bind="row.AddressLine" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small">Landmark (optional)</label>
+                                <input class="form-control form-control-sm" maxlength="200" @bind="row.Landmark" />
+                            </div>
+                            <div class="col-md-2">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="default-address" id="@($"a-{row.Key}")"
+                                           checked="@row.IsDefault" @onchange="() => SetDefault(row)" />
+                                    <label class="form-check-label small" for="@($"a-{row.Key}")">Default</label>
+                                </div>
+                            </div>
+                            <div class="col-md-1 text-end">
+                                <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Remove address" @onclick="() => RemoveAddress(row)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @if (CanManage)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@_saving">@(_saving ? "Saving..." : "Save customer")</button>
+                <a class="btn btn-link" href="customers">Close</a>
+
+                @if (!IsNew)
+                {
+                    @if (_confirmDelete)
+                    {
+                        <span class="ms-3 small">Delete this customer?</span>
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@_saving" @onclick="DeleteAsync">Yes, delete</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmDelete = false">No</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm ms-3" @onclick="() => _confirmDelete = true">
+                            <i class="bi bi-trash"></i> Delete
+                        </button>
+                    }
+                }
+            }
+        </fieldset>
+    </form>
+}
+
+@code {
+    private const int MaxAddresses = 10;
+
+    private sealed class AddressRow
+    {
+        public Guid Key { get; } = Guid.NewGuid();
+        public Guid? Id { get; set; }
+        public string Label { get; set; } = string.Empty;
+        public string AddressLine { get; set; } = string.Empty;
+        public string? Landmark { get; set; }
+        public bool IsDefault { get; set; }
+    }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private IReadOnlyList<CustomerGroupDto> _groups = [];
+    private List<AddressRow> _addresses = [];
+    private bool _loading = true;
+    private bool _ready;
+    private bool _saving;
+    private bool _confirmDelete;
+    private Guid? _loadedFor;
+    private bool _groupsLoaded;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+
+    private string _loadedName = string.Empty;
+    private string _loadedCode = string.Empty;
+    private string _name = string.Empty;
+    private string _phone = string.Empty;
+    private string? _phone2;
+    private string? _email;
+    private string _groupId = string.Empty;
+    private DateOnly? _birthday;
+    private string? _notes;
+    private bool _isBlocked;
+
+    private bool IsNew => Id is null;
+
+    private bool CanManage => Session.Has(Permissions.CustomerManage);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_ready && _loadedFor == Id)
+        {
+            return;
+        }
+
+        _loading = true;
+        _ready = false;
+        _error = null;
+
+        try
+        {
+            if (!_groupsLoaded)
+            {
+                _groups = await CustomerService.GetGroupsAsync();
+                _groupsLoaded = true;
+            }
+
+            if (Id is { } id)
+            {
+                Fill(await CustomerService.GetAsync(id));
+            }
+            else
+            {
+                Reset();
+            }
+
+            _loadedFor = Id;
+            _ready = true;
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Reset()
+    {
+        _loadedName = string.Empty;
+        _loadedCode = string.Empty;
+        _name = string.Empty;
+        _phone = string.Empty;
+        _phone2 = null;
+        _email = null;
+        _groupId = string.Empty;
+        _birthday = null;
+        _notes = null;
+        _isBlocked = false;
+        _addresses = [];
+    }
+
+    private void Fill(CustomerDto customer)
+    {
+        _loadedName = customer.Name;
+        _loadedCode = $"{customer.Code}{(customer.IsBlocked ? " | Blocked" : string.Empty)}";
+        _name = customer.Name;
+        _phone = customer.Phone;
+        _phone2 = customer.Phone2;
+        _email = customer.Email;
+        _groupId = customer.GroupId?.ToString() ?? string.Empty;
+        _birthday = customer.Birthday;
+        _notes = customer.Notes;
+        _isBlocked = customer.IsBlocked;
+        _addresses = customer.Addresses
+            .Select(a => new AddressRow { Id = a.Id, Label = a.Label, AddressLine = a.AddressLine, Landmark = a.Landmark, IsDefault = a.IsDefault })
+            .ToList();
+    }
+
+    private void AddAddress()
+    {
+        _addresses.Add(new AddressRow { Label = _addresses.Count == 0 ? "Home" : string.Empty, IsDefault = _addresses.Count == 0 });
+    }
+
+    private void RemoveAddress(AddressRow row)
+    {
+        _addresses.Remove(row);
+
+        if (_addresses.Count > 0 && !_addresses.Any(a => a.IsDefault))
+        {
+            _addresses[0].IsDefault = true;
+        }
+    }
+
+    private void SetDefault(AddressRow row)
+    {
+        foreach (var other in _addresses)
+        {
+            other.IsDefault = other == row;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _message = null;
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var isNew = IsNew;
+
+            var request = new SaveCustomerRequest(
+                Id,
+                _name,
+                _phone,
+                _phone2,
+                _email,
+                Guid.TryParse(_groupId, out var groupId) ? groupId : null,
+                _birthday,
+                _notes,
+                _isBlocked,
+                _addresses.Select(a => new SaveCustomerAddressRequest(a.Id, a.Label, a.AddressLine, a.Landmark, a.IsDefault)).ToList());
+
+            var savedId = await CustomerService.SaveAsync(request);
+
+            if (isNew)
+            {
+                Nav.NavigateTo($"customers/{savedId}");
+                return;
+            }
+
+            Fill(await CustomerService.GetAsync(savedId));
+            _message = "The customer was saved.";
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            await CustomerService.DeleteAsync(Id!.Value);
+            Nav.NavigateTo("customers");
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _confirmDelete = false;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

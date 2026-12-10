@@ -22,19 +22,21 @@ public static class SystemRoles
             Permissions.SettingsView, Permissions.MenuView, Permissions.MenuManage,
             Permissions.TableView, Permissions.TableManage, Permissions.OrderView,
             Permissions.OrderCreate, Permissions.OrderVoid, Permissions.DiscountApply,
-            Permissions.ReportView,
+            Permissions.ReportView, Permissions.CustomerView, Permissions.CustomerManage,
         ]),
 
         new(Cashier, "Takes payments and bills",
         [
             Permissions.DashboardView, Permissions.MenuView, Permissions.TableView,
             Permissions.OrderView, Permissions.OrderCreate,
+            Permissions.CustomerView, Permissions.CustomerManage,
         ]),
 
         new(Waiter, "Takes orders at the table",
         [
             Permissions.DashboardView, Permissions.MenuView, Permissions.TableView,
             Permissions.OrderView, Permissions.OrderCreate,
+            Permissions.CustomerView,
         ]),
 
         new(Kitchen, "Sees and prepares orders",

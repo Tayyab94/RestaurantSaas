@@ -1,0 +1,250 @@
+@page "/customers/groups"
+@attribute [Authorize(Policy = Permissions.CustomerView)]
+@inject ICustomerService CustomerService
+@inject AuthSession Session
+
+<PageTitle>Customer groups | RestoPOS</PageTitle>
+
+<PageHeader Title="Customer groups" Subtitle="Group customers, for example Regular or Staff, with an optional discount">
+    @if (CanManage)
+    {
+        <button type="button" class="btn btn-primary btn-sm" @onclick="StartNew"><i class="bi bi-plus-lg"></i> New group</button>
+    }
+</PageHeader>
+
+<CustomerTabs />
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_editing)
+{
+    <div class="card mb-3">
+        <form class="card-body" @onsubmit="SaveAsync">
+            <h2 class="h5 mb-3">@(_editId is null ? "New group" : "Edit group")</h2>
+
+            @if (_formError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_formError
+                    @if (_fieldErrors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-2">
+                            @foreach (var message in _fieldErrors)
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="g-name">Name</label>
+                    <input id="g-name" class="form-control" maxlength="200" @bind="_name" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="g-discount">Discount % (optional)</label>
+                    <input id="g-discount" type="number" class="form-control" min="0" max="100" step="0.5" @bind="_discount" />
+                    <div class="form-text">Saved now. The order screen will apply it later.</div>
+                </div>
+                <div class="col-md-4 d-flex align-items-center">
+                    <div class="form-check form-switch">
+                        <input id="g-credit" class="form-check-input" type="checkbox" role="switch" @bind="_creditAllowed" />
+                        <label class="form-check-label" for="g-credit">Credit allowed</label>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+            <button type="button" class="btn btn-link btn-sm" @onclick="Cancel">Close</button>
+        </form>
+    </div>
+}
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 data-table">
+            <thead>
+                <tr>
+                    <th>Group</th>
+                    <th class="text-end">Discount</th>
+                    <th>Credit</th>
+                    <th class="text-end">Customers</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_groups is null)
+                {
+                    <tr><td colspan="5" class="text-center py-5 text-body-secondary">Loading...</td></tr>
+                }
+                else if (_groups.Count == 0)
+                {
+                    <tr><td colspan="5"><EmptyState Icon="bi-people" Title="No groups yet" Message="Groups are optional. Add one to give a set of customers the same discount." /></td></tr>
+                }
+                else
+                {
+                    @foreach (var group in _groups)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@group.Name</td>
+                            <td class="text-end">@(group.DiscountPercent is { } d ? $"{d:0.##}%" : "-")</td>
+                            <td>@(group.CreditAllowed ? "Allowed" : "No")</td>
+                            <td class="text-end">@group.CustomerCount</td>
+                            <td class="text-end">
+                                @if (CanManage)
+                                {
+                                    @if (_confirmDeleteId == group.Id)
+                                    {
+                                        <span class="small me-1">Delete this group?</span>
+                                        <button type="button" class="btn btn-danger btn-sm" disabled="@(_busyId == group.Id)" @onclick="() => DeleteAsync(group)">Yes, delete</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _confirmDeleteId = null">No</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(group)">Edit</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete group" @onclick="() => AskDelete(group)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<CustomerGroupDto>? _groups;
+    private bool _editing;
+    private bool _saving;
+    private string? _message;
+    private string? _error;
+    private string? _formError;
+    private List<string> _fieldErrors = [];
+    private Guid? _busyId;
+    private Guid? _confirmDeleteId;
+
+    private Guid? _editId;
+    private string _name = string.Empty;
+    private decimal? _discount;
+    private bool _creditAllowed;
+
+    private bool CanManage => Session.Has(Permissions.CustomerManage);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _groups = (await CustomerService.GetGroupsAsync()).ToList();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _groups ??= [];
+        }
+    }
+
+    private void StartNew()
+    {
+        Reset();
+        _editing = true;
+    }
+
+    private void Edit(CustomerGroupDto group)
+    {
+        Reset();
+        _editing = true;
+        _editId = group.Id;
+        _name = group.Name;
+        _discount = group.DiscountPercent;
+        _creditAllowed = group.CreditAllowed;
+    }
+
+    private void Reset()
+    {
+        _message = null;
+        _error = null;
+        _formError = null;
+        _fieldErrors = [];
+        _confirmDeleteId = null;
+        _editId = null;
+        _name = string.Empty;
+        _discount = null;
+        _creditAllowed = false;
+    }
+
+    private void Cancel() => _editing = false;
+
+    private void AskDelete(CustomerGroupDto group)
+    {
+        _message = null;
+        _error = null;
+        _confirmDeleteId = group.Id;
+    }
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+        _fieldErrors = [];
+        _saving = true;
+
+        try
+        {
+            var isNew = _editId is null;
+
+            await CustomerService.SaveGroupAsync(new SaveCustomerGroupRequest(_editId, _name, _discount, _creditAllowed));
+
+            _message = isNew ? "The group was added." : "The group was saved.";
+            _editing = false;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _formError = ex.Message;
+            _fieldErrors = ex.Errors.SelectMany(e => e.Value).ToList();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(CustomerGroupDto group)
+    {
+        _message = null;
+        _error = null;
+        _busyId = group.Id;
+
+        try
+        {
+            await CustomerService.DeleteGroupAsync(group.Id);
+            _confirmDeleteId = null;
+            _message = "The group was deleted.";
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _confirmDeleteId = null;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+}
