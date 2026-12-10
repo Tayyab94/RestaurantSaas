@@ -25,6 +25,7 @@ public static class ApiEndpoints
         secured.MapSettingsEndpoints();
         secured.MapMenuEndpoints();
         secured.MapTableEndpoints();
+        secured.MapCustomerEndpoints();
 
         return app;
     }

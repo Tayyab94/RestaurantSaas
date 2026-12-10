@@ -133,6 +133,7 @@ Passwords and PINs only as PBKDF2 hashes (`IPasswordHasher`). Every sign-in fail
 | Technical Architecture | Decisions (ADR), flows |
 | `docs/M04-Licensing.md` | How licensing works, settings, and manual checks |
 | `docs/M05-Business-Settings.md` | How business settings work, where data is stored, assumptions, and manual checks |
+| `docs/M08-Customers.md` | How customers, addresses and groups work, assumptions, and manual checks |
 | UI/UX Specification, Test Plan, Deployment Guide, Project Plan | As named |
 
 Links are in `docs/DOCUMENTS.md`. Where a later section of a document says it replaces an earlier one, the later section wins.
@@ -185,13 +186,23 @@ Read `docs/M07-Tables.md` before touching tables. **No schema change, so no migr
 - **Reuse, do not rebuild:** M09 and M11 change a table's status only through `TableStatusService` (`OccupyAsync`, `BillingAsync`, `ReleaseAsync`). It changes the row but does not save; save it together with the order.
 - **Rules:** Free and Reserved are set by hand; Occupied and Billing come from orders. A table with an open order (`CurrentOrderId`) cannot be changed by hand. A table is deleted (soft) only when Free with no open order. The `tables` onboarding step is automatic.
 
+## 12c. Customers (M08) in short
+
+Read `docs/M08-Customers.md` before touching customers. **No schema change, so no migration.**
+
+- **Screens** (`Shared.UI/Pages/Customers`): list (`/customers`), editor (`/customers/new`, `/customers/{id}`), groups (`/customers/groups`). `CustomerTabs` is the small tab bar.
+- **Service:** `ICustomerService` (Contracts), `LocalCustomerService`, `RemoteCustomerService`, `CustomerEndpoints` (`/api/v1/customers/...`). Use cases are in `Application/Features/Customers`.
+- **Reuse, do not rebuild:** M09 finds a customer with `LookupAsync` (phone or name; returns group discount and default address). Phones are saved in the `+92...` form by `PhoneNumber.TryNormalize`; search with `CustomerRules.ApplySearch`.
+- **Rules:** phone required and unique; code `CUS-000001` is automatic; groups store a discount that the order module applies later; a customer with orders or a balance is blocked, not deleted. Permissions: `Customer.View`, `Customer.Manage`.
+
 ## 13. Where we are
 
-Modules M00 to M07 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M08 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
 - **Word documents are older than the code:** `FRS.docx` and `Module_Status.docx` (v1.0) still show M04 and M05 as not done. This file is the newer truth until they are rebuilt.
-- **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). **Not yet built or run**: the owner builds, creates the migration (both databases) and sends errors. Manual checks are in `docs/M06-Menu-Management.md`.
-- **M07 Tables:** written (floors, tables, bulk add, floor map with colours and auto-refresh, manual Free/Reserved, test statuses, `TableStatusService` for M09/M11). **Not yet built or run.** Manual checks are in `docs/M07-Tables.md`.
-- **Next module: M08 Customers** to finish Sprint S3.
+- **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). The owner built it and the migration is done. Manual checks are in `docs/M06-Menu-Management.md`.
+- **M07 Tables:** written (floors, tables, bulk add, floor map with colours and auto-refresh, manual Free/Reserved, test statuses, `TableStatusService` for M09/M11). The build succeeded (owner, M08 session); not yet run. Manual checks are in `docs/M07-Tables.md`.
+- **M08 Customers:** written (customer list with search while typing, editor with addresses, groups with discount, lookup by phone for M09, `Customer.View` and `Customer.Manage`). **Not yet built or run.** Existing businesses must give the two new permissions to Manager, Cashier and Waiter in Roles. Manual checks are in `docs/M08-Customers.md`.
+- **Next module: M09 Order Taking** (Sprint S4). It uses `ICustomerService.LookupAsync` and must refuse a blocked customer.

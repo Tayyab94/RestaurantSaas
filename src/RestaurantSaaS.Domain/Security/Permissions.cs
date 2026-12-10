@@ -28,6 +28,9 @@ public static class Permissions
     public const string TableView = "Table.View";
     public const string TableManage = "Table.Manage";
 
+    public const string CustomerView = "Customer.View";
+    public const string CustomerManage = "Customer.Manage";
+
     public const string OrderView = "Order.View";
     public const string OrderCreate = "Order.Create";
     public const string OrderVoid = "Order.Void";
@@ -62,6 +65,8 @@ public const string LicenseGenerate = "License.Generate";
         new(MenuManage, "Menu", "Create and change menu items"),
         new(TableView, "Tables", "View tables and floors"),
         new(TableManage, "Tables", "Create and change tables"),
+        new(CustomerView, "Customers", "View customers and groups"),
+        new(CustomerManage, "Customers", "Create and change customers and groups"),
         new(OrderView, "Orders", "View orders"),
         new(OrderCreate, "Orders", "Take orders"),
         new(OrderVoid, "Orders", "Void or cancel orders and items"),
