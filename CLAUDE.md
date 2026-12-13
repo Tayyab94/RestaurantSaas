@@ -134,6 +134,8 @@ Passwords and PINs only as PBKDF2 hashes (`IPasswordHasher`). Every sign-in fail
 | `docs/M04-Licensing.md` | How licensing works, settings, and manual checks |
 | `docs/M05-Business-Settings.md` | How business settings work, where data is stored, assumptions, and manual checks |
 | `docs/M08-Customers.md` | How customers, addresses and groups work, assumptions, and manual checks |
+| `docs/M09-Order-Taking.md` | How orders work, rules, assumptions, and manual checks |
+| `docs/License-Testing.md` | How to test and reset license states in development |
 | UI/UX Specification, Test Plan, Deployment Guide, Project Plan | As named |
 
 Links are in `docs/DOCUMENTS.md`. Where a later section of a document says it replaces an earlier one, the later section wins.
@@ -195,9 +197,18 @@ Read `docs/M08-Customers.md` before touching customers. **No schema change, so n
 - **Reuse, do not rebuild:** M09 finds a customer with `LookupAsync` (phone or name; returns group discount and default address). Phones are saved in the `+92...` form by `PhoneNumber.TryNormalize`; search with `CustomerRules.ApplySearch`.
 - **Rules:** phone required and unique; code `CUS-000001` is automatic; groups store a discount that the order module applies later; a customer with orders or a balance is blocked, not deleted. Permissions: `Customer.View`, `Customer.Manage`.
 
+## 12d. Order Taking (M09) in short
+
+Read `docs/M09-Order-Taking.md` before touching orders. **No schema change, so no migration.**
+
+- **Screens** (`Shared.UI/Pages/Orders`): open orders (`/orders`), order-taking screen (`/orders/new`, `/orders/{id}`). The cart lives on the screen; `SaveOrderCommand` sends all unsent lines at once.
+- **Service:** `IOrderService` (Contracts), `LocalOrderService`, `RemoteOrderService`, `OrderEndpoints` (`/api/v1/orders/...`). Use cases are in `Application/Features/Orders`.
+- **Reuse, do not rebuild:** totals only through `OrderTotalsService` (uses `BillCalculator`); numbers through `NumberSequenceService`; tables through `TableStatusService`; manager approval through `IApprovalService` on the screen and `OrderApprovalChecker` on the server. M11 must reuse these.
+- **Rules:** prices are read from the menu on the server; sent lines are changed only by Void; Hold only before the first send; the kitchen gets one `KitchenTicket` per send (M10 prints it, M14 shows it). A customer is always optional on an order (walk-in name and phone are plain text; a saved customer is only suggested from the phone). A blocked customer is refused. Selling requests carry `[RequireActiveLicense]`; how to test license states is in `docs/License-Testing.md`.
+
 ## 13. Where we are
 
-Modules M00 to M08 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M09 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
@@ -205,4 +216,5 @@ Modules M00 to M08 are written. The owner builds in Visual Studio and sends buil
 - **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). The owner built it and the migration is done. Manual checks are in `docs/M06-Menu-Management.md`.
 - **M07 Tables:** written (floors, tables, bulk add, floor map with colours and auto-refresh, manual Free/Reserved, test statuses, `TableStatusService` for M09/M11). The build succeeded (owner, M08 session); not yet run. Manual checks are in `docs/M07-Tables.md`.
 - **M08 Customers:** written (customer list with search while typing, editor with addresses, groups with discount, lookup by phone for M09, `Customer.View` and `Customer.Manage`). **Not yet built or run.** Existing businesses must give the two new permissions to Manager, Cashier and Waiter in Roles. Manual checks are in `docs/M08-Customers.md`.
-- **Next module: M09 Order Taking** (Sprint S4). It uses `ICustomerService.LookupAsync` and must refuse a blocked customer.
+- **M09 Order Taking:** written (open orders list, order-taking screen with item sheet for sizes and add-ons, customer attach, takeaway token, hold and resume, send to kitchen creating a `KitchenTicket`, discount with role limits and manager PIN, void of sent lines, cancel, group discount). **Not yet built or run.** No migration. Manual checks and assumptions are in `docs/M09-Order-Taking.md`.
+- **Next module: M10 KOT and Invoice Printing** (KOT printing from the `KitchenTicket` rows that M09 creates). Check the Development Flow for the exact next step. Open points for the owner are in the assumptions of `docs/M09-Order-Taking.md` (group discount, tax per item, token counter).

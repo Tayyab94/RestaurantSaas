@@ -307,3 +307,19 @@ h1:focus { outline: none; }
 .status-dot.status-occupied { background: #c2410c; }
 .status-dot.status-reserved { background: #0b5ed7; }
 .status-dot.status-billing { background: #6f42c1; }
+
+/* ===== M09 Order taking ===== */
+.status-dot.status-cancelled { background: #6c757d; }
+.pos-tile { display: flex; flex-direction: column; justify-content: space-between; width: 100%; min-height: 76px; padding: .5rem .6rem; text-align: start; background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-inline-start: 6px solid var(--bs-secondary); border-radius: .5rem; font-size: 1.05rem; color: var(--bs-body-color); }
+.pos-tile:hover:not(:disabled) { background: var(--bs-tertiary-bg); }
+.pos-tile:focus-visible { outline: 3px solid var(--bs-body-color); outline-offset: 2px; }
+.pos-tile .tile-price { font-weight: 700; }
+.pos-tile .tile-urdu { font-size: .8rem; color: var(--rs-muted); }
+.order-panel { position: sticky; top: .5rem; }
+.order-line { display: flex; gap: .5rem; justify-content: space-between; align-items: flex-start; padding: .5rem 0; border-bottom: 1px solid var(--bs-border-color); }
+.order-line.sent { opacity: .85; }
+.order-line.voided { text-decoration: line-through; opacity: .5; }
+.order-line .line-mods { font-size: .8rem; color: var(--rs-muted); }
+.qty-btn { min-width: 44px; min-height: 44px; }
+.order-totals .row-total { font-size: 1.25rem; font-weight: 700; }
+.cat-pills { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; padding-bottom: .25rem; }

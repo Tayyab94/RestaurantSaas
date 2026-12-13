@@ -120,6 +120,15 @@ else
                     <button type="button" class="btn btn-link btn-sm" @onclick="() => _selectedId = null">Close</button>
                 </div>
 
+                @if (table.CurrentOrderId is { } openOrderId && Session.Has(Permissions.OrderView))
+                {
+                    <div class="mt-3"><a class="btn btn-primary btn-sm" href="orders/@openOrderId"><i class="bi bi-receipt"></i> Open order</a></div>
+                }
+                else if (table.CurrentOrderId is null && (table.Status is "Free" or "Reserved") && Session.Has(Permissions.OrderCreate))
+                {
+                    <div class="mt-3"><a class="btn btn-primary btn-sm" href="orders/new?type=DineIn&tableId=@table.Id&branchId=@_branchId"><i class="bi bi-plus-lg"></i> New order</a></div>
+                }
+
                 @if (CanManage)
                 {
                     @if (table.CurrentOrderId is not null)
