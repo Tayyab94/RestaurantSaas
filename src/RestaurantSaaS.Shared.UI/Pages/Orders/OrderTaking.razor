@@ -1,0 +1,1291 @@
+@page "/orders/new"
+@page "/orders/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.OrderView)]
+@inject IOrderService OrderService
+@using RestaurantSaaS.Shared.UI.Pages.Menu
+@inject IMenuService MenuService
+@inject ICustomerService Customers
+@inject ITableService TableService
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>@(_order is null ? "New order" : _order.OrderNumber) | RestoPOS</PageTitle>
+
+<PageHeader Title="@Title" Subtitle="@Subtitle">
+    <a class="btn btn-outline-secondary btn-sm" href="tables"><i class="bi bi-grid-3x3-gap"></i> Tables</a>
+    <a class="btn btn-outline-secondary btn-sm" href="orders"><i class="bi bi-receipt"></i> Orders</a>
+</PageHeader>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+        @if (_licenseBlocked && Session.Has(Permissions.LicenseView))
+        {
+            <a class="alert-link ms-2" href="license">Open the License page</a>
+        }
+    </div>
+}
+
+@if (_menu is null)
+{
+    <p class="text-body-secondary">Loading...</p>
+}
+else if (!_canUse)
+{
+    <div class="alert alert-warning" role="alert">You do not have permission to take orders. You can only look at this order.</div>
+}
+
+@if (_menu is not null)
+{
+    <div class="row g-3">
+        <div class="col-lg-7 col-xl-8">
+            @* ----- Guests and customer. Nothing here is required: an order saves without a customer. ----- *@
+            @if (_type == "DineIn" || _customerId is not null || _showCustomer || _type == "Takeaway")
+            {
+                <div class="card mb-3">
+                    <div class="card-body py-2">
+                        <div class="row g-2 align-items-end">
+                            @if (_type == "DineIn")
+                            {
+                                <div class="col-5 col-md-2">
+                                    <label class="form-label small mb-0" for="o-guests">Guests</label>
+                                    <input id="o-guests" type="number" min="1" max="500" class="form-control form-control-sm" disabled="@(!Editable)"
+                                           value="@_guests" @onchange="OnGuestsChanged" />
+                                </div>
+                            }
+
+                            <div class="col">
+                                @if (_customerId is not null)
+                                {
+                                    <div class="small text-body-secondary mb-0">Saved customer</div>
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                        <span class="fw-semibold"><i class="bi bi-person-check"></i> @_customerLabel</span>
+                                        @if (_groupDiscount is > 0)
+                                        {
+                                            <span class="badge text-bg-info">Group discount @_groupDiscount?.ToString("0.##")%</span>
+                                        }
+                                        @if (Editable)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0" @onclick="ClearCustomer">Remove</button>
+                                        }
+                                    </div>
+                                }
+                                else if (_type == "Takeaway" || _showCustomer)
+                                {
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <label class="form-label small mb-0" for="o-wname">Name (optional)</label>
+                                            <input id="o-wname" class="form-control form-control-sm" maxlength="200" autocomplete="off" disabled="@(!Editable)"
+                                                   @bind="_walkName" @bind:after="MarkDirty" />
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small mb-0" for="o-wphone">Phone (optional)</label>
+                                            <input id="o-wphone" type="tel" class="form-control form-control-sm" maxlength="30" autocomplete="off" disabled="@(!Editable)"
+                                                   @bind="_walkPhone" @bind:event="oninput" @bind:after="OnPhoneChangedAsync" />
+                                        </div>
+                                    </div>
+
+                                    @foreach (var found in _customerResults)
+                                    {
+                                        var customer = found;
+                                        <button type="button" class="btn btn-outline-primary btn-sm mt-2 me-2" @onclick="() => PickCustomer(customer)">
+                                            <i class="bi bi-person-check"></i> Saved customer: @customer.Name · @customer.Phone
+                                            @if (customer.IsBlocked)
+                                            {
+                                                <span class="badge text-bg-danger ms-1">Blocked</span>
+                                            }
+                                            @if (customer.GroupDiscountPercent is > 0)
+                                            {
+                                                <span class="badge text-bg-info ms-1">@customer.GroupDiscountPercent?.ToString("0.##")% off</span>
+                                            }
+                                        </button>
+                                    }
+                                }
+                                else if (Editable)
+                                {
+                                    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => _showCustomer = true">
+                                        <i class="bi bi-person-plus"></i> Add customer name or phone (optional)
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @* ----- Menu ----- *@
+            <div class="card">
+                <div class="card-body">
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-md-5">
+                            <input type="search" class="form-control" placeholder="Search item or code" aria-label="Search item" @bind="_itemSearch" @bind:event="oninput" />
+                        </div>
+                    </div>
+
+                    <ul class="nav nav-pills cat-pills gap-1 mb-3" aria-label="Categories">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link py-1 px-3 @(_category is null ? "active" : "")" @onclick="() => _category = null">All</button>
+                        </li>
+                        @foreach (var category in _menu.Categories.Where(c => c.ParentId is null && CountFor(c.Id) > 0))
+                        {
+                            var id = category.Id;
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 @(_category == id ? "active" : "")" @onclick="() => _category = id">@category.Name</button>
+                            </li>
+                        }
+                    </ul>
+
+                    @if (!VisibleItems().Any())
+                    {
+                        <EmptyState Icon="bi-grid" Title="No items" Message="Nothing matches. Try another category or search." />
+                    }
+                    else
+                    {
+                        <div class="row g-2">
+                            @foreach (var shown in VisibleItems())
+                            {
+                                var item = shown;
+                                <div class="col-6 col-md-4 col-xl-3">
+                                    <button type="button" class="pos-tile" style="border-inline-start-color: @MenuUi.SafeColor(item.ColorHex);"
+                                            disabled="@(!Editable || _busy)" @onclick="() => TapItemAsync(item)">
+                                        <span class="fw-semibold">@item.Name</span>
+                                        @if (!string.IsNullOrEmpty(item.NameUrdu))
+                                        {
+                                            <span class="tile-urdu" dir="rtl">@item.NameUrdu</span>
+                                        }
+                                        <span class="tile-price">@(item.IsOpenPrice ? "Open price" : (item.HasVariants ? "From " : "") + OrderUi.Money(item.Price))</span>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5 col-xl-4">
+            <div class="order-panel">
+                @* ----- Item sheet: size, add-ons, note ----- *@
+                @if (_sheet is not null && _sheetItem is not null)
+                {
+                    <div class="card border-primary mb-3">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between">
+                                <h2 class="h6 mb-2">@_sheet.Name</h2>
+                                <button type="button" class="btn-close" aria-label="Close" @onclick="CloseSheet"></button>
+                            </div>
+
+                            @if (_sheet.IsOpenPrice)
+                            {
+                                <div class="mb-2">
+                                    <label class="form-label small mb-0" for="s-price">Price</label>
+                                    <input id="s-price" type="number" min="0" step="any" class="form-control" @bind="_sheetPrice" />
+                                </div>
+                            }
+
+                            @if (_sheet.Variants.Count > 0)
+                            {
+                                <div class="mb-2">
+                                    <div class="small fw-semibold">Size</div>
+                                    @foreach (var variant in _sheet.Variants)
+                                    {
+                                        var id = variant.Id;
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="s-variant" id="v-@id" checked="@(_sheetVariant == id)" @onchange="() => _sheetVariant = id" />
+                                            <label class="form-check-label" for="v-@id">@variant.Name · @OrderUi.Money(variant.Price)</label>
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            @foreach (var group in _sheet.ModifierGroups)
+                            {
+                                <div class="mb-2">
+                                    <div class="small fw-semibold">
+                                        @group.Name
+                                        <span class="text-body-secondary fw-normal">(@GroupRule(group))</span>
+                                    </div>
+                                    @foreach (var choice in group.Modifiers)
+                                    {
+                                        var id = choice.Id;
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="m-@id" checked="@_sheetMods.Contains(id)" @onchange="e => ToggleModifier(group, id, (bool)(e.Value ?? false))" />
+                                            <label class="form-check-label" for="m-@id">
+                                                @choice.Name
+                                                @if (choice.Price != 0)
+                                                {
+                                                    <span class="text-body-secondary">+ @OrderUi.Money(choice.Price)</span>
+                                                }
+                                            </label>
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            <div class="row g-2 mb-2">
+                                <div class="col-4">
+                                    <label class="form-label small mb-0" for="s-qty">Qty</label>
+                                    <input id="s-qty" type="number" min="1" step="1" class="form-control" @bind="_sheetQty" />
+                                </div>
+                                <div class="col-8">
+                                    <label class="form-label small mb-0" for="s-note">Note</label>
+                                    <input id="s-note" class="form-control" maxlength="300" placeholder="for example less spicy" @bind="_sheetNote" />
+                                </div>
+                            </div>
+
+                            @if (_sheetError is not null)
+                            {
+                                <div class="alert alert-danger py-1 small" role="alert">@_sheetError</div>
+                            }
+
+                            <button type="button" class="btn btn-primary w-100" @onclick="AddFromSheet">Add to order</button>
+                        </div>
+                    </div>
+                }
+
+                @* ----- The order ----- *@
+                <div class="card">
+                    <div class="card-body">
+                        @if (_order is not null)
+                        {
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-semibold">@_order.OrderNumber</span>
+                                <span><span class="status-dot @OrderUi.StatusClass(_order.Status)"></span>@_order.Status</span>
+                            </div>
+                        }
+
+                        @if (_sentLines.Count == 0 && _cart.Count == 0)
+                        {
+                            <p class="text-body-secondary mb-0">No items yet. Tap an item to add it.</p>
+                        }
+
+                        @foreach (var line in _sentLines)
+                        {
+                            var sent = line;
+                            <div class="order-line sent @(sent.IsVoided ? "voided" : "")">
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold">@OrderUi.Qty(sent.Quantity) x @sent.ItemName @(sent.VariantName is null ? "" : "(" + sent.VariantName + ")")</div>
+                                    @if (sent.Modifiers.Count > 0)
+                                    {
+                                        <div class="line-mods">@string.Join(", ", sent.Modifiers.Select(m => m.Name))</div>
+                                    }
+                                    @if (!string.IsNullOrEmpty(sent.Notes))
+                                    {
+                                        <div class="line-mods">Note: @sent.Notes</div>
+                                    }
+                                    <div class="line-mods">@(sent.IsVoided ? "Voided" + (sent.VoidReason is null ? "" : ": " + sent.VoidReason) : sent.Status)</div>
+                                </div>
+                                <div class="text-end">
+                                    <div>@OrderUi.Money(sent.LineTotal)</div>
+                                    @if (sent.DiscountAmount > 0)
+                                    {
+                                        <div class="line-mods">- @OrderUi.Money(sent.DiscountAmount)</div>
+                                    }
+                                    @if (!sent.IsVoided && Editable && _canUse)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => OpenVoid(sent)">Void</button>
+                                        <button type="button" class="btn btn-link btn-sm p-0 ms-2" @onclick="() => OpenDiscount(sent.Id)">Discount</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @foreach (var line in _cart)
+                        {
+                            var cartLine = line;
+                            <div class="order-line">
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold">@cartLine.Name @(cartLine.VariantName is null ? "" : "(" + cartLine.VariantName + ")")</div>
+                                    @if (cartLine.Modifiers.Count > 0)
+                                    {
+                                        <div class="line-mods">@string.Join(", ", cartLine.Modifiers.Select(m => m.Quantity > 1 ? m.Name + " x" + m.Quantity : m.Name))</div>
+                                    }
+                                    @if (!string.IsNullOrEmpty(cartLine.Notes))
+                                    {
+                                        <div class="line-mods">Note: @cartLine.Notes</div>
+                                    }
+                                    <div class="d-flex align-items-center gap-1 mt-1">
+                                        <button type="button" class="btn btn-outline-secondary qty-btn" aria-label="Less" disabled="@(!Editable)" @onclick="() => ChangeQty(cartLine, -1)">-</button>
+                                        <span class="px-2 fw-semibold">@OrderUi.Qty(cartLine.Quantity)</span>
+                                        <button type="button" class="btn btn-outline-secondary qty-btn" aria-label="More" disabled="@(!Editable)" @onclick="() => ChangeQty(cartLine, 1)">+</button>
+                                    </div>
+                                </div>
+                                <div class="text-end">
+                                    <div>@OrderUi.Money(cartLine.Total)</div>
+                                    <div class="line-mods">not sent</div>
+                                    @if (Editable)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => RemoveLine(cartLine)">Remove</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @* Totals *@
+                        <div class="order-totals mt-3">
+                            @if (_order is not null && !_dirty)
+                            {
+                                <div class="d-flex justify-content-between"><span>Items</span><span>@OrderUi.Money(_order.SubTotal)</span></div>
+
+                                @foreach (var discount in _order.Discounts)
+                                {
+                                    var d = discount;
+                                    <div class="d-flex justify-content-between small">
+                                        <span>
+                                            Discount @(d.DiscountType == "Percent" ? OrderUi.Qty(d.Value) + "%" : "")
+                                            @(d.OrderItemId is null ? "" : "(line)")
+                                            @(string.IsNullOrEmpty(d.Reason) ? "" : "· " + d.Reason)
+                                            @if (Editable && _canUse)
+                                            {
+                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => RemoveDiscountAsync(d)">remove</button>
+                                            }
+                                        </span>
+                                        <span>- @OrderUi.Money(d.Amount)</span>
+                                    </div>
+                                }
+
+                                @if (_order.ServiceCharge > 0)
+                                {
+                                    <div class="d-flex justify-content-between"><span>Service charge</span><span>@OrderUi.Money(_order.ServiceCharge)</span></div>
+                                }
+
+                                @if (_order.TaxAmount > 0)
+                                {
+                                    <div class="d-flex justify-content-between"><span>Tax</span><span>@OrderUi.Money(_order.TaxAmount)</span></div>
+                                }
+
+                                @if (_order.RoundOff != 0)
+                                {
+                                    <div class="d-flex justify-content-between"><span>Rounding</span><span>@OrderUi.Money(_order.RoundOff)</span></div>
+                                }
+
+                                <div class="d-flex justify-content-between row-total"><span>Total</span><span>@_order.CurrencyCode @OrderUi.Money(_order.TotalAmount)</span></div>
+                            }
+                            else
+                            {
+                                <div class="d-flex justify-content-between"><span>Items (not saved)</span><span>@OrderUi.Money(CartTotal)</span></div>
+                                <div class="small text-body-secondary">Tax, service charge and discounts are worked out when the order is saved.</div>
+                            }
+                        </div>
+
+                        @* Actions *@
+                        @if (_canUse)
+                        {
+                            <div class="d-grid gap-2 mt-3">
+                                @if (_order?.Status == "Held")
+                                {
+                                    <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="ResumeAsync">Resume order</button>
+                                }
+                                else if (Editable)
+                                {
+                                    <button type="button" class="btn btn-primary btn-lg" disabled="@(_busy || !CanSend)" @onclick="SendAsync">
+                                        <i class="bi bi-fire"></i> Send to kitchen
+                                    </button>
+
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-outline-primary flex-fill" disabled="@(_busy || !(_dirty || _order is null))" @onclick="SaveClickAsync">Save</button>
+                                        <button type="button" class="btn btn-outline-secondary flex-fill" disabled="@(_busy || (_cart.Count == 0 && _sentLines.Count == 0))" @onclick="() => OpenDiscount(null)">Discount</button>
+                                        @if (_order is null || _order.Status == "Draft")
+                                        {
+                                            <button type="button" class="btn btn-outline-secondary flex-fill" disabled="@(_busy || _cart.Count == 0)" @onclick="HoldAsync">Hold</button>
+                                        }
+                                        <button type="button" class="btn btn-outline-danger flex-fill" disabled="@_busy" @onclick="OpenCancel">@(_order is null ? "Discard" : "Cancel order")</button>
+                                    </div>
+
+                                    <button type="button" class="btn btn-outline-secondary" disabled title="Payment comes with the Billing module (M11)">
+                                        <i class="bi bi-cash-coin"></i> Bill and pay (soon)
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @* ----- Discount panel ----- *@
+                @if (_panel == Panel.Discount)
+                {
+                    <div class="card mt-3">
+                        <div class="card-body">
+                            <h2 class="h6">Discount</h2>
+                            <div class="row g-2">
+                                <div class="col-12">
+                                    <label class="form-label small mb-0" for="d-scope">Apply to</label>
+                                    <select id="d-scope" class="form-select form-select-sm" @bind="_discountScope">
+                                        <option value="">Whole bill</option>
+                                        @foreach (var line in _sentLines.Where(l => !l.IsVoided))
+                                        {
+                                            <option value="@line.Id">@line.ItemName (@OrderUi.Money(line.LineTotal + line.DiscountAmount))</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-5">
+                                    <label class="form-label small mb-0" for="d-type">Type</label>
+                                    <select id="d-type" class="form-select form-select-sm" @bind="_discountType">
+                                        <option value="Percent">Percent</option>
+                                        <option value="Amount">Amount</option>
+                                    </select>
+                                </div>
+                                <div class="col-7">
+                                    <label class="form-label small mb-0" for="d-value">Value</label>
+                                    <input id="d-value" type="number" min="0" step="any" class="form-control form-control-sm" @bind="_discountValue" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small mb-0" for="d-reason">Reason</label>
+                                    <select id="d-reason" class="form-select form-select-sm" @bind="_discountReason">
+                                        <option value="">No reason</option>
+                                        @foreach (var reason in _discountReasons)
+                                        {
+                                            <option value="@reason.Name">@reason.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mt-2 d-flex gap-2">
+                                <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="ApplyDiscountClickAsync">Apply</button>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="ClosePanel">Close</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @* ----- Void panel ----- *@
+                @if (_panel == Panel.Void && _voidLine is not null)
+                {
+                    <div class="card mt-3">
+                        <div class="card-body">
+                            <h2 class="h6">Void @_voidLine.ItemName</h2>
+                            <p class="small text-body-secondary">The item was already sent. The kitchen will see that it is cancelled.</p>
+                            <label class="form-label small mb-0" for="v-reason">Reason</label>
+                            <select id="v-reason" class="form-select form-select-sm mb-2" @bind="_reasonId">
+                                <option value="">Choose a reason...</option>
+                                @foreach (var reason in _voidReasons)
+                                {
+                                    <option value="@reason.Id">@reason.Name</option>
+                                }
+                            </select>
+                            <input class="form-control form-control-sm mb-2" maxlength="300" placeholder="Note (needed for some reasons)" aria-label="Note" @bind="_reasonNote" />
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-danger btn-sm" disabled="@_busy" @onclick="VoidClickAsync">Void item</button>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="ClosePanel">Close</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @* ----- Cancel panel ----- *@
+                @if (_panel == Panel.Cancel)
+                {
+                    <div class="card mt-3">
+                        <div class="card-body">
+                            <h2 class="h6">@(_order is null ? "Discard this order?" : "Cancel this order?")</h2>
+                            @if (_order is not null)
+                            {
+                                <label class="form-label small mb-0" for="c-reason">Reason</label>
+                                <select id="c-reason" class="form-select form-select-sm mb-2" @bind="_reasonId">
+                                    <option value="">Choose a reason...</option>
+                                    @foreach (var reason in _cancelReasons)
+                                    {
+                                        <option value="@reason.Id">@reason.Name</option>
+                                    }
+                                </select>
+                                <input class="form-control form-control-sm mb-2" maxlength="300" placeholder="Note (needed for some reasons)" aria-label="Note" @bind="_reasonNote" />
+                            }
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-danger btn-sm" disabled="@_busy" @onclick="CancelClickAsync">@(_order is null ? "Discard" : "Cancel order")</button>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="ClosePanel">Keep order</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @* ----- Manager approval ----- *@
+                @if (_approval is not null && _order is not null)
+                {
+                    <div class="mt-3">
+                        <ApprovalPrompt ApprovalType="@_approval.Type"
+                                        BranchId="_order.BranchId"
+                                        ReferenceType="Order"
+                                        ReferenceId="_order.Id"
+                                        Amount="_approval.Amount"
+                                        Percent="_approval.Percent"
+                                        Reason="@_approval.Reason"
+                                        Title="@_approval.Title"
+                                        OnApproved="ApprovedAsync"
+                                        OnCancel="() => _approval = null" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Panel { None, Discount, Void, Cancel }
+
+    private sealed record ApprovalState(string Type, decimal? Amount, decimal? Percent, string? Reason, string Title, Func<Guid?, Task> Retry);
+
+    [Parameter] public Guid? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "tableId")] public Guid? TableIdQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "branchId")] public Guid? BranchIdQuery { get; set; }
+
+    private PosMenuDto? _menu;
+    private OrderDto? _order;
+    private readonly List<CartLine> _cart = [];
+    private List<OrderLineDto> _sentLines = [];
+    private Guid _branchId;
+    private string _type = "DineIn";
+    private List<Guid> _tableIds = [];
+    private string? _tableLabel;
+    private int? _guests;
+    private Guid? _customerId;
+    private string? _customerLabel;
+    private decimal? _groupDiscount;
+    private string? _walkName;
+    private string? _walkPhone;
+    private bool _showCustomer;
+    private List<CustomerLookupDto> _customerResults = [];
+    private readonly Guid _clientRequestId = Guid.NewGuid();
+    private bool _dirty;
+    private bool _busy;
+    private bool _canUse;
+    private string? _message;
+    private string? _error;
+    private bool _licenseBlocked;
+
+    // menu filters
+    private Guid? _category;
+    private string? _itemSearch;
+
+    // item sheet
+    private PosItemDto? _sheetItem;
+    private PosItemDetailDto? _sheet;
+    private Guid? _sheetVariant;
+    private readonly HashSet<Guid> _sheetMods = [];
+    private decimal _sheetQty = 1;
+    private decimal _sheetPrice;
+    private string? _sheetNote;
+    private string? _sheetError;
+
+    // panels
+    private Panel _panel = Panel.None;
+    private string _discountScope = string.Empty;
+    private string _discountType = "Percent";
+    private decimal _discountValue;
+    private string _discountReason = string.Empty;
+    private List<OrderReasonDto> _discountReasons = [];
+    private List<OrderReasonDto> _voidReasons = [];
+    private List<OrderReasonDto> _cancelReasons = [];
+    private OrderLineDto? _voidLine;
+    private Guid? _reasonId;
+    private string? _reasonNote;
+    private ApprovalState? _approval;
+
+    private string Title => _order is null ? (_type == "Takeaway" ? "New takeaway order" : "New dine-in order") : "Order " + _order.OrderNumber;
+
+    private string Subtitle
+    {
+        get
+        {
+            var parts = new List<string> { _type == "Takeaway" ? "Takeaway" : "Dine-in" };
+
+            if (_type == "DineIn" && !string.IsNullOrEmpty(_tableLabel))
+            {
+                parts.Add("Table " + _tableLabel);
+            }
+
+            if (_order?.TokenNumber is { } token)
+            {
+                parts.Add("Token " + token);
+            }
+
+            if (_order is not null)
+            {
+                parts.Add("Waiter " + _order.WaiterName);
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private bool Editable => _canUse && (_order is null || _order.Status is not ("Held" or "Completed" or "Cancelled" or "PendingApproval"));
+
+    private bool CanSend => Editable && (_cart.Count > 0 || _dirty);
+
+    private decimal CartTotal => _cart.Sum(c => c.Total);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _canUse = Session.Has(Permissions.OrderCreate);
+
+        try
+        {
+            _menu = await MenuService.GetPosMenuAsync();
+
+            if (Id is { } id)
+            {
+                _order = await OrderService.GetAsync(id);
+                _branchId = _order.BranchId;
+                _type = _order.OrderType;
+                _tableIds = _order.Tables.Select(t => t.Id).ToList();
+                _tableLabel = string.Join(", ", _order.Tables.Select(t => t.TableNumber));
+                _customerId = _order.CustomerId;
+                _customerLabel = _order.CustomerName is null ? null : _order.CustomerName + (_order.CustomerPhone is null ? "" : " · " + _order.CustomerPhone);
+                _walkName = _order.CustomerId is null ? _order.CustomerName : null;
+                _walkPhone = _order.CustomerId is null ? _order.CustomerPhone : null;
+                _guests = _order.GuestCount;
+                _showCustomer = !string.IsNullOrEmpty(_walkName) || !string.IsNullOrEmpty(_walkPhone);
+                ApplyOrder(_order);
+            }
+            else
+            {
+                var branches = Session.User?.Branches ?? [];
+                _branchId = BranchIdQuery ?? (branches.FirstOrDefault(b => b.IsDefault) ?? branches.FirstOrDefault())?.Id ?? Guid.Empty;
+                _type = string.Equals(TypeQuery, "Takeaway", StringComparison.OrdinalIgnoreCase) ? "Takeaway" : "DineIn";
+
+                if (_type == "DineIn")
+                {
+                    if (TableIdQuery is not { } tableId)
+                    {
+                        _error = "Choose a table first. Open the Tables screen and tap a free table.";
+                    }
+                    else
+                    {
+                        _tableIds = [tableId];
+                        var map = await TableService.GetFloorMapAsync(_branchId);
+                        _tableLabel = map.Floors.SelectMany(f => f.Tables).FirstOrDefault(t => t.Id == tableId)?.TableNumber;
+                    }
+                }
+            }
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _menu ??= new PosMenuDto([], []);
+        }
+    }
+
+    // ---------- Menu ----------
+
+    private bool InCategory(PosItemDto item, Guid categoryId) =>
+        item.CategoryId == categoryId
+        || (_menu?.Categories.Any(c => c.Id == item.CategoryId && c.ParentId == categoryId) ?? false);
+
+    private int CountFor(Guid categoryId) => _menu?.Items.Count(i => InCategory(i, categoryId)) ?? 0;
+
+    private IEnumerable<PosItemDto> VisibleItems()
+    {
+        if (_menu is null)
+        {
+            return [];
+        }
+
+        var items = _category is { } category ? _menu.Items.Where(i => InCategory(i, category)) : _menu.Items;
+        var term = _itemSearch?.Trim();
+
+        if (!string.IsNullOrEmpty(term))
+        {
+            items = items.Where(i => i.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || i.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (i.NameUrdu?.Contains(term) ?? false));
+        }
+
+        return items;
+    }
+
+    private async Task TapItemAsync(PosItemDto item)
+    {
+        _message = null;
+        _error = null;
+
+        // A simple item is added with one tap. An item with sizes, add-ons or an open price opens the sheet.
+        if (!item.HasVariants && !item.HasModifiers && !item.IsOpenPrice)
+        {
+            var same = _cart.FirstOrDefault(c => c.MenuItemId == item.Id && c.VariantId is null && c.Modifiers.Count == 0 && string.IsNullOrEmpty(c.Notes));
+
+            if (same is not null)
+            {
+                same.Quantity++;
+            }
+            else
+            {
+                _cart.Add(new CartLine { MenuItemId = item.Id, Name = item.Name, UnitPrice = item.Price });
+            }
+
+            _dirty = true;
+            return;
+        }
+
+        try
+        {
+            _sheet = await OrderService.GetItemDetailAsync(item.Id);
+            _sheetItem = item;
+            _sheetVariant = _sheet.Variants.FirstOrDefault(v => v.IsDefault)?.Id ?? _sheet.Variants.FirstOrDefault()?.Id;
+            _sheetMods.Clear();
+
+            foreach (var choice in _sheet.ModifierGroups.SelectMany(g => g.Modifiers).Where(m => m.IsDefault))
+            {
+                _sheetMods.Add(choice.Id);
+            }
+
+            _sheetQty = 1;
+            _sheetPrice = 0;
+            _sheetNote = null;
+            _sheetError = null;
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string GroupRule(PosModifierGroupDto group)
+    {
+        var min = Math.Max(group.MinSelect, group.IsRequired ? 1 : 0);
+        return min > 0 ? $"choose {min} to {group.MaxSelect}" : $"up to {group.MaxSelect}";
+    }
+
+    private void ToggleModifier(PosModifierGroupDto group, Guid id, bool on)
+    {
+        if (on)
+        {
+            _sheetMods.Add(id);
+        }
+        else
+        {
+            _sheetMods.Remove(id);
+        }
+    }
+
+    private void CloseSheet()
+    {
+        _sheet = null;
+        _sheetItem = null;
+    }
+
+    private void AddFromSheet()
+    {
+        if (_sheet is null || _sheetItem is null)
+        {
+            return;
+        }
+
+        PosVariantDto? variant = null;
+
+        if (_sheet.Variants.Count > 0)
+        {
+            variant = _sheet.Variants.FirstOrDefault(v => v.Id == _sheetVariant);
+
+            if (variant is null)
+            {
+                _sheetError = "Choose a size.";
+                return;
+            }
+        }
+
+        if (_sheet.IsOpenPrice && _sheetPrice <= 0)
+        {
+            _sheetError = "Enter the price.";
+            return;
+        }
+
+        if (_sheetQty < 1 || _sheetQty > 999)
+        {
+            _sheetError = "Enter a quantity from 1 to 999.";
+            return;
+        }
+
+        foreach (var group in _sheet.ModifierGroups)
+        {
+            var count = group.Modifiers.Count(m => _sheetMods.Contains(m.Id));
+            var min = Math.Max(group.MinSelect, group.IsRequired ? 1 : 0);
+
+            if (count < min)
+            {
+                _sheetError = $"Choose {group.Name}.";
+                return;
+            }
+
+            if (count > group.MaxSelect)
+            {
+                _sheetError = $"Too many choices in {group.Name} (at most {group.MaxSelect}).";
+                return;
+            }
+        }
+
+        var mods = _sheet.ModifierGroups
+            .SelectMany(g => g.Modifiers)
+            .Where(m => _sheetMods.Contains(m.Id))
+            .Select(m => new CartModifier(m.Id, m.Name, m.Price, 1))
+            .ToList();
+
+        _cart.Add(new CartLine
+        {
+            MenuItemId = _sheet.Id,
+            VariantId = variant?.Id,
+            Name = _sheet.Name,
+            VariantName = variant?.Name,
+            UnitPrice = _sheet.IsOpenPrice ? _sheetPrice : variant?.Price ?? _sheet.BasePrice,
+            Quantity = _sheetQty,
+            Notes = string.IsNullOrWhiteSpace(_sheetNote) ? null : _sheetNote.Trim(),
+            Modifiers = mods,
+        });
+
+        _dirty = true;
+        CloseSheet();
+    }
+
+    private void ChangeQty(CartLine line, int delta)
+    {
+        line.Quantity += delta;
+
+        if (line.Quantity <= 0)
+        {
+            _cart.Remove(line);
+        }
+
+        _dirty = true;
+    }
+
+    private void RemoveLine(CartLine line)
+    {
+        _cart.Remove(line);
+        _dirty = true;
+    }
+
+    private void MarkDirty() => _dirty = true;
+
+    private void OnGuestsChanged(ChangeEventArgs e)
+    {
+        _guests = int.TryParse(e.Value?.ToString(), out var value) && value > 0 ? value : null;
+        _dirty = true;
+    }
+
+    // ---------- Customer ----------
+
+    /// <summary>
+    /// A typed phone number is only text on the order. When it matches a saved customer we offer that customer;
+    /// the waiter or cashier never has to look one up.
+    /// </summary>
+    private async Task OnPhoneChangedAsync()
+    {
+        _dirty = true;
+        _customerResults = [];
+
+        var digits = new string((_walkPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+
+        if (digits.Length < 5 || !Session.Has(Permissions.CustomerView))
+        {
+            return;
+        }
+
+        try
+        {
+            _customerResults = (await Customers.LookupAsync(digits, 3)).ToList();
+        }
+        catch (ServiceException)
+        {
+            // A failed suggestion must never disturb taking the order.
+            _customerResults = [];
+        }
+    }
+
+    private void PickCustomer(CustomerLookupDto customer)
+    {
+        if (customer.IsBlocked)
+        {
+            _error = $"{customer.Name} is blocked. Choose another customer or continue without one.";
+            return;
+        }
+
+        _error = null;
+        _customerId = customer.Id;
+        _customerLabel = customer.Name + " · " + customer.Phone;
+        _groupDiscount = customer.GroupDiscountPercent;
+        _customerResults = [];
+        _walkName = null;
+        _walkPhone = null;
+        _dirty = true;
+    }
+
+    private void ClearCustomer()
+    {
+        _customerId = null;
+        _customerLabel = null;
+        _groupDiscount = null;
+        _dirty = true;
+    }
+
+    // ---------- Save, send, hold ----------
+
+    private SaveOrderRequest BuildRequest()
+    {
+        var lines = _cart.Select(c => new SaveOrderLineRequest(
+                c.Id,
+                c.MenuItemId,
+                c.VariantId,
+                c.Quantity,
+                c.Notes,
+                _menu?.Items.FirstOrDefault(i => i.Id == c.MenuItemId)?.IsOpenPrice == true ? c.UnitPrice : null,
+                c.Modifiers.Select(m => new SaveOrderModifierRequest(m.Id, m.Quantity)).ToList()))
+            .ToList();
+
+        return new SaveOrderRequest(
+            _order?.Id,
+            _branchId,
+            _type,
+            _order?.Source ?? "WalkIn",
+            _tableIds,
+            _type == "DineIn" ? _guests : null,
+            _customerId,
+            _customerId is null ? _walkName : null,
+            _customerId is null ? _walkPhone : null,
+            _order?.Notes,
+            _order is null ? _clientRequestId : null,
+            lines);
+    }
+
+    /// <summary>Saves the order when something changed. Returns false (and shows the problem) when it could not be saved.</summary>
+    private async Task<bool> EnsureSavedAsync()
+    {
+        if (_order is not null && !_dirty)
+        {
+            return true;
+        }
+
+        if (_order is null && _cart.Count == 0)
+        {
+            _error = "Add at least one item to the order.";
+            return false;
+        }
+
+        var wasNew = _order is null;
+        _order = await OrderService.SaveAsync(BuildRequest());
+        ApplyOrder(_order);
+
+        if (wasNew)
+        {
+            Nav.NavigateTo($"orders/{_order.Id}", replace: true);
+        }
+
+        return true;
+    }
+
+    private void ApplyOrder(OrderDto order)
+    {
+        _order = order;
+        _sentLines = order.Lines.Where(l => l.Status != "New").ToList();
+
+        _cart.Clear();
+
+        foreach (var line in order.Lines.Where(l => l.Status == "New" && !l.IsVoided))
+        {
+            _cart.Add(new CartLine
+            {
+                Id = line.Id,
+                MenuItemId = line.MenuItemId ?? Guid.Empty,
+                VariantId = line.VariantId,
+                Name = line.ItemName,
+                VariantName = line.VariantName,
+                UnitPrice = line.UnitPrice,
+                Quantity = line.Quantity,
+                Notes = line.Notes,
+                Modifiers = line.Modifiers.Where(m => m.ModifierId.HasValue).Select(m => new CartModifier(m.ModifierId!.Value, m.Name, m.Price, m.Quantity)).ToList(),
+            });
+        }
+
+        _customerId = order.CustomerId;
+        _dirty = false;
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _message = null;
+        _error = null;
+        _licenseBlocked = false;
+        _busy = true;
+
+        try
+        {
+            await action();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _licenseBlocked = ex.Code == "license_blocked";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task SaveClickAsync() => RunAsync(async () =>
+    {
+        if (await EnsureSavedAsync())
+        {
+            _message = "Order saved.";
+        }
+    });
+
+    private Task SendAsync() => RunAsync(async () =>
+    {
+        if (!await EnsureSavedAsync() || _order is null)
+        {
+            return;
+        }
+
+        var result = await OrderService.SendToKitchenAsync(_order.Id);
+        ApplyOrder(result.Order);
+        _message = $"{result.ItemsSent} item(s) sent to the kitchen (ticket {string.Join(", ", result.TicketNumbers)}).";
+    });
+
+    private Task HoldAsync() => RunAsync(async () =>
+    {
+        if (!await EnsureSavedAsync() || _order is null)
+        {
+            return;
+        }
+
+        await OrderService.HoldAsync(_order.Id);
+        Nav.NavigateTo("orders");
+    });
+
+    private Task ResumeAsync() => RunAsync(async () =>
+    {
+        if (_order is null)
+        {
+            return;
+        }
+
+        ApplyOrder(await OrderService.ResumeAsync(_order.Id));
+        _message = "The order is back. You can continue.";
+    });
+
+    // ---------- Manager approval ----------
+
+    private static bool NeedsApproval(ServiceException ex) => ex.Code is "approval_required" or "approval_invalid";
+
+    private async Task ApprovedAsync(ApprovalResultDto result)
+    {
+        var state = _approval;
+        _approval = null;
+
+        if (state is null)
+        {
+            return;
+        }
+
+        await RunAsync(() => RunWithApprovalAsync(state.Type, state.Amount, state.Percent, state.Reason, state.Title, state.Retry, result.ApprovalId));
+    }
+
+    /// <summary>Runs an action. When the server says a manager must approve, the PIN box opens and the action is tried again with the approval.</summary>
+    private async Task RunWithApprovalAsync(string type, decimal? amount, decimal? percent, string? reason, string title, Func<Guid?, Task> action, Guid? approvalId = null)
+    {
+        try
+        {
+            await action(approvalId);
+        }
+        catch (ServiceException ex) when (NeedsApproval(ex))
+        {
+            _approval = new ApprovalState(type, amount, percent, reason, title, action);
+            _error = ex.Code == "approval_invalid" ? ex.Message : null;
+        }
+    }
+
+    // ---------- Discount ----------
+
+    private async Task OpenDiscount(Guid? lineId)
+    {
+        _panel = Panel.Discount;
+        _discountScope = lineId?.ToString() ?? string.Empty;
+        _discountValue = 0;
+        _approval = null;
+
+        if (_discountReasons.Count == 0)
+        {
+            try
+            {
+                _discountReasons = (await OrderService.GetReasonsAsync("Discount")).ToList();
+            }
+            catch (ServiceException ex)
+            {
+                _error = ex.Message;
+            }
+        }
+    }
+
+    private void ClosePanel()
+    {
+        _panel = Panel.None;
+        _approval = null;
+        _voidLine = null;
+        _reasonId = null;
+        _reasonNote = null;
+    }
+
+    private Task ApplyDiscountClickAsync() => RunAsync(async () =>
+    {
+        if (_discountValue <= 0)
+        {
+            _error = "Enter the discount.";
+            return;
+        }
+
+        if (!await EnsureSavedAsync() || _order is null)
+        {
+            return;
+        }
+
+        Guid? lineId = Guid.TryParse(_discountScope, out var parsed) ? parsed : null;
+        var line = lineId is { } lid ? _sentLines.FirstOrDefault(l => l.Id == lid) : null;
+        var baseAmount = line is null ? _order.SubTotal : line.LineTotal + line.DiscountAmount;
+        var estimate = _discountType == "Percent" ? Math.Round(baseAmount * _discountValue / 100m, 2) : Math.Min(_discountValue, baseAmount);
+        var value = _discountValue;
+        var type = _discountType;
+        var reason = string.IsNullOrEmpty(_discountReason) ? null : _discountReason;
+        var orderId = _order.Id;
+
+        await RunWithApprovalAsync(
+            "Discount",
+            estimate,
+            type == "Percent" ? value : null,
+            reason,
+            $"Discount of {(type == "Percent" ? OrderUi.Qty(value) + "%" : OrderUi.Money(value))} on order {_order.OrderNumber}",
+            async approvalId =>
+            {
+                ApplyOrder(await OrderService.ApplyDiscountAsync(new ApplyDiscountRequest(orderId, lineId, type, value, reason, approvalId)));
+                _message = "Discount applied.";
+                ClosePanel();
+            });
+    });
+
+    private Task RemoveDiscountAsync(OrderDiscountDto discount) => RunAsync(async () =>
+    {
+        if (_order is null)
+        {
+            return;
+        }
+
+        ApplyOrder(await OrderService.ApplyDiscountAsync(new ApplyDiscountRequest(_order.Id, discount.OrderItemId, discount.DiscountType == "Percent" ? "Percent" : "Amount", 0, null, null)));
+        _message = "Discount removed.";
+    });
+
+    // ---------- Void a sent line ----------
+
+    private async Task OpenVoid(OrderLineDto line)
+    {
+        _panel = Panel.Void;
+        _voidLine = line;
+        _reasonId = null;
+        _reasonNote = null;
+        _approval = null;
+
+        if (_voidReasons.Count == 0)
+        {
+            try
+            {
+                _voidReasons = (await OrderService.GetReasonsAsync("Void")).ToList();
+            }
+            catch (ServiceException ex)
+            {
+                _error = ex.Message;
+            }
+        }
+    }
+
+    private Task VoidClickAsync() => RunAsync(async () =>
+    {
+        if (_order is null || _voidLine is null)
+        {
+            return;
+        }
+
+        if (_reasonId is null)
+        {
+            _error = "Choose a reason.";
+            return;
+        }
+
+        var orderId = _order.Id;
+        var lineId = _voidLine.Id;
+        var reasonId = _reasonId;
+        var note = _reasonNote;
+
+        await RunWithApprovalAsync(
+            "Void",
+            null,
+            null,
+            null,
+            $"Void {_voidLine.ItemName} on order {_order.OrderNumber}",
+            async approvalId =>
+            {
+                ApplyOrder(await OrderService.VoidItemAsync(new VoidOrderItemRequest(orderId, lineId, reasonId, note, approvalId)));
+                _message = "The item was voided.";
+                ClosePanel();
+            });
+    });
+
+    // ---------- Cancel the order ----------
+
+    private async Task OpenCancel()
+    {
+        _panel = Panel.Cancel;
+        _reasonId = null;
+        _reasonNote = null;
+        _approval = null;
+
+        if (_order is not null && _cancelReasons.Count == 0)
+        {
+            try
+            {
+                _cancelReasons = (await OrderService.GetReasonsAsync("Cancel")).ToList();
+            }
+            catch (ServiceException ex)
+            {
+                _error = ex.Message;
+            }
+        }
+    }
+
+    private Task CancelClickAsync() => RunAsync(async () =>
+    {
+        // An order that was never saved is simply dropped.
+        if (_order is null)
+        {
+            Nav.NavigateTo("tables");
+            return;
+        }
+
+        if (_reasonId is null && _order.Lines.Any(l => !l.IsVoided))
+        {
+            _error = "Choose a reason.";
+            return;
+        }
+
+        var orderId = _order.Id;
+        var reasonId = _reasonId;
+        var note = _reasonNote;
+
+        await RunWithApprovalAsync(
+            "Void",
+            null,
+            null,
+            null,
+            $"Cancel order {_order.OrderNumber}",
+            async approvalId =>
+            {
+                await OrderService.CancelAsync(new CancelOrderRequest(orderId, reasonId, note, approvalId));
+                Nav.NavigateTo("orders");
+            });
+    });
+}

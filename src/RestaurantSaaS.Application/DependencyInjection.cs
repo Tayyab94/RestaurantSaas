@@ -9,6 +9,7 @@ using RestaurantSaaS.Application.Services;
 using RestaurantSaaS.Contracts.Services;
 using RestaurantSaaS.Application.Features.Licensing;
 using RestaurantSaaS.Application.Features.Settings;
+using RestaurantSaaS.Application.Features.Orders;
 using RestaurantSaaS.Application.Features.Tables;
 
 namespace RestaurantSaaS.Application;
@@ -28,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<SettingStore>();
         services.AddScoped<NumberSequenceService>();
         services.AddScoped<TableStatusService>();
+        services.AddScoped<OrderTotalsService>();
+        services.AddScoped<OrderApprovalChecker>();
         services.TryAddScoped<IRequestInfo, NullRequestInfo>();
         services.AddScoped<TenantProvisioner>();
         services.AddSingleton<LicenseStateCache>();
@@ -79,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<IMenuService, LocalMenuService>();
         services.AddScoped<ITableService, LocalTableService>();
         services.AddScoped<ICustomerService, LocalCustomerService>();
+        services.AddScoped<IOrderService, LocalOrderService>();
         return services;
     }
 }

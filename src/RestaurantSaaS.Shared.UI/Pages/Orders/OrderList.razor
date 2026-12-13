@@ -1,0 +1,151 @@
+@page "/orders"
+@attribute [Authorize(Policy = Permissions.OrderView)]
+@implements IDisposable
+@inject IOrderService OrderService
+@inject AuthSession Session
+
+<PageTitle>Orders | RestoPOS</PageTitle>
+
+<PageHeader Title="Orders" Subtitle="Open orders of the branch. Tap an order to continue it">
+    @if (CanCreate)
+    {
+        <a class="btn btn-primary btn-sm" href="orders/new?type=Takeaway&branchId=@_branchId"><i class="bi bi-bag"></i> New takeaway</a>
+        <a class="btn btn-outline-primary btn-sm" href="tables"><i class="bi bi-grid-3x3-gap"></i> Dine-in (pick a table)</a>
+    }
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_loading" @onclick="() => LoadAsync(false)">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<div class="card">
+    <div class="card-header gap-2 flex-wrap">
+        <form class="table-search" @onsubmit="() => LoadAsync(false)" @onsubmit:preventDefault>
+            <i class="bi bi-search"></i>
+            <input type="search" class="form-control form-control-sm" placeholder="Order, table, token, customer or phone" aria-label="Search orders"
+                   @bind="_search" @bind:event="oninput" @bind:after="() => LoadAsync(false)" />
+        </form>
+
+        @if (Branches.Count > 1)
+        {
+            <select class="form-select form-select-sm w-auto" aria-label="Branch" @bind="_branchId" @bind:after="() => LoadAsync(false)">
+                @foreach (var branch in Branches)
+                {
+                    <option value="@branch.Id">@branch.Name</option>
+                }
+            </select>
+        }
+
+        <select class="form-select form-select-sm w-auto" aria-label="Status" @bind="_status" @bind:after="() => LoadAsync(false)">
+            <option value="">All open orders</option>
+            <option value="open">Running</option>
+            <option value="held">On hold</option>
+        </select>
+    </div>
+
+    @if (_rows is null)
+    {
+        <div class="card-body text-body-secondary">Loading...</div>
+    }
+    else if (_rows.Count == 0)
+    {
+        <div class="card-body">
+            <EmptyState Icon="bi-receipt" Title="No open orders" Message="Start an order from the Tables screen, or choose New takeaway." />
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Order</th>
+                        <th>Type</th>
+                        <th>Table or token</th>
+                        <th>Customer</th>
+                        <th>Waiter</th>
+                        <th class="text-end">Items</th>
+                        <th class="text-end">Total</th>
+                        <th>Open</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr>
+                            <td><a class="fw-semibold" href="orders/@row.Id">@row.OrderNumber</a></td>
+                            <td>@row.OrderType</td>
+                            <td>@(row.Tables is not null ? "Table " + row.Tables : row.TokenNumber is { } token ? "Token " + token : "-")</td>
+                            <td>@(row.CustomerName ?? "-")</td>
+                            <td>@row.WaiterName</td>
+                            <td class="text-end">@row.ItemCount</td>
+                            <td class="text-end">@OrderUi.Money(row.TotalAmount)</td>
+                            <td>@OrderUi.Elapsed(row.OpenedAt)</td>
+                            <td><span class="status-dot @OrderUi.StatusClass(row.Status)"></span>@row.Status</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<OrderListItemDto>? _rows;
+    private Guid _branchId;
+    private string _search = string.Empty;
+    private string _status = string.Empty;
+    private string? _error;
+    private bool _loading;
+    private System.Threading.Timer? _timer;
+
+    private bool CanCreate => Session.Has(Permissions.OrderCreate);
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _branchId = (Branches.FirstOrDefault(b => b.IsDefault) ?? Branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        await LoadAsync(false);
+
+        _timer = new System.Threading.Timer(_ => _ = InvokeAsync(async () =>
+        {
+            await LoadAsync(true);
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task LoadAsync(bool quiet)
+    {
+        if (_loading || _branchId == Guid.Empty)
+        {
+            _rows ??= [];
+            return;
+        }
+
+        _loading = true;
+
+        try
+        {
+            _rows = await OrderService.GetOpenOrdersAsync(_branchId, _status, _search);
+            _error = null;
+        }
+        catch (ServiceException ex)
+        {
+            // A refresh in the background must not wipe a good list.
+            _error = ex.Message;
+            _rows ??= [];
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}
