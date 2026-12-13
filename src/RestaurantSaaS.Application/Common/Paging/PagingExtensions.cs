@@ -10,9 +10,7 @@ public static class PagingExtensions
     /// Offset paging: one COUNT query and one page query. The query must already be sorted with a unique tie-breaker (Id).
     /// </summary>
     public static async Task<PagedResult<T>> ToPagedResultAsync<T>(
-        this IQueryable<T> query,
-        PageRequest request,
-        CancellationToken ct = default)
+        this IQueryable<T> query,PageRequest request, CancellationToken ct = default)
     {
         if (request.Skip > PageRequest.MaxOffset)
         {
