@@ -109,7 +109,7 @@ internal sealed class LicenseChecker(
             }
         }
 
-        var clockProblem = await CheckClockAsync(now, tenantId, payload, ct);
+        var clockProblem = await CheckClockAsync(now, tenantId, payload, records, ct);
         if (clockProblem is not null)
         {
             return new Outcome(LicenseStatuses.Simple(clockProblem.Value),
@@ -133,8 +133,10 @@ internal sealed class LicenseChecker(
         return new Outcome(status, repaired ? LicenseCheckResult.Repaired : LicenseCheckResult.Ok, null, payload, signatureHash);
     }
 
-    private async Task<LicenseState?> CheckClockAsync(DateTime now, Guid? tenantId, LicensePayload payload, CancellationToken ct)
+    private async Task<LicenseState?> CheckClockAsync(
+        DateTime now, Guid? tenantId, LicensePayload payload, IReadOnlyList<LicenseRecord> records, CancellationToken ct)
     {
+        now = Stable(now);
         var floor = payload.IssuedAt.AddHours(-24);
 
         var lastActivity = await db.Set<LoginHistory>().IgnoreQueryFilters().MaxAsync(l => (DateTime?)l.AttemptedAt, ct);
@@ -152,7 +154,9 @@ internal sealed class LicenseChecker(
 
             if (mark is not null)
             {
-                if (mark.Hmac != MarkHmac(payload.Fingerprint, tenantId.Value, mark.SeenAtUtc))
+                var fingerprints = records.Select(r => r.MachineFingerprintHash).Append(payload.Fingerprint).Distinct();
+
+                if (!fingerprints.Any(f => mark.Hmac == MarkHmac(f, tenantId.Value, mark.SeenAtUtc)))
                 {
                     return LicenseState.Tampered;
                 }
@@ -186,7 +190,7 @@ internal sealed class LicenseChecker(
             {
                 mark.SeenAtUtc = now;
                 mark.LastBusinessRecordAt = lastActivity;
-                mark.Hmac = MarkHmac(payload.Fingerprint, tenantId.Value, now);
+                mark.Hmac = MarkHmac(records.LastOrDefault()?.MachineFingerprintHash ?? payload.Fingerprint, tenantId.Value, now);
             }
         }
 
@@ -214,7 +218,7 @@ internal sealed class LicenseChecker(
             MachineFingerprintHash = payload.Fingerprint,
             IssuedAt = payload.IssuedAt,
             ActivatedAt = payload.ActivatedAt,
-            ExpiresAt = payload.ExpiresAt,
+            ExpiresAt = payload.ExpiresAt is { } ends ? Stable(ends) : null,
             MaxDevices = payload.MaxDevices,
             MaxBranches = payload.MaxBranches,
             FeaturesJson = payload.FeaturesJson,
@@ -239,7 +243,7 @@ internal sealed class LicenseChecker(
         foreach (var record in records)
         {
             if (record.PreviousRecordHash != previous
-                || record.RecordHash != ComputeHash(record)
+                || !HashMatches(record)
                 || record.RecordHmac != LicenseHashing.Hmac(RecordKey(record.MachineFingerprintHash), record.RecordHash))
             {
                 return false;
@@ -251,10 +255,21 @@ internal sealed class LicenseChecker(
         return true;
     }
 
-    private static string ComputeHash(LicenseRecord r) =>
+    // A date read back from the database has Kind = Unspecified, so ToString("O") loses its "Z" and the
+    // hash no longer matched: every restart showed "The license was changed". Old records were written
+    // with either kind, so both are accepted; new records always use UTC.
+    private static bool HashMatches(LicenseRecord r) =>
+        r.RecordHash == ComputeHash(r, DateTimeKind.Utc) || r.RecordHash == ComputeHash(r, DateTimeKind.Unspecified);
+
+    private static string ComputeHash(LicenseRecord r, DateTimeKind kind = DateTimeKind.Utc) =>
         LicenseHashing.Sha256(string.Join('|',
             r.PreviousRecordHash, r.Sequence, r.LicenseId, r.KeyHash, r.LicenseType,
-            r.ExpiresAt?.ToString("O") ?? "-", r.MachineFingerprintHash, r.SignatureHash));
+            r.ExpiresAt is { } expires ? DateTime.SpecifyKind(expires, kind).ToString("O", System.Globalization.CultureInfo.InvariantCulture) : "-",
+            r.MachineFingerprintHash, r.SignatureHash));
+
+    /// UTC and whole microseconds: what every database keeps without change.
+    internal static DateTime Stable(DateTime value) =>
+        new((value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value).Ticks / 10 * 10, DateTimeKind.Utc);
 
     private static string RecordKey(string fingerprint) => "restopos-record|" + fingerprint;
 }

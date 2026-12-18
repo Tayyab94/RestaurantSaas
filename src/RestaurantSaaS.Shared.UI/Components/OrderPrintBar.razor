@@ -1,0 +1,105 @@
+@inject IPrintService Printing
+@inject SlipPrinter Printer
+
+<div class="card mt-3">
+    <div class="card-body py-2">
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary flex-fill" disabled="@(_busy || Dirty)"
+                    title="@(Dirty ? "Save the order first" : null)" @onclick="() => BillAsync(false)">
+                <i class="bi bi-printer"></i> Print bill
+            </button>
+            <button type="button" class="btn btn-outline-secondary" disabled="@(_busy || Dirty)" @onclick="() => BillAsync(true)">PDF</button>
+            <button type="button" class="btn btn-outline-secondary flex-fill" disabled="@_busy" @onclick="ToggleAsync">
+                <i class="bi bi-fire"></i> Kitchen tickets
+            </button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-1 px-2 small mt-2 mb-0" role="alert">@_error</div>
+        }
+
+        @if (_tickets is not null)
+        {
+            if (_tickets.Count == 0)
+            {
+                <div class="small text-body-secondary mt-2">Nothing was sent to the kitchen yet.</div>
+            }
+            else
+            {
+                <input class="form-control form-control-sm mt-2" maxlength="200" placeholder="Reprint reason (optional)" aria-label="Reprint reason" @bind="_reason" />
+            }
+
+            foreach (var shown in _tickets)
+            {
+                var ticket = shown;
+                <div class="d-flex align-items-center gap-2 mt-2">
+                    <span class="flex-grow-1 small">
+                        @ticket.TicketNumber · @ticket.SentAt.ToLocalTime().ToString("HH:mm") · @ticket.ItemCount item(s)
+                        @if (ticket.Cancelled)
+                        {
+                            <span class="badge text-bg-danger">Cancelled</span>
+                        }
+                        else if (!ticket.Printed)
+                        {
+                            <span class="badge text-bg-warning">Not printed</span>
+                        }
+                    </span>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_busy" @onclick="() => TicketAsync(ticket.Id, false)">
+                        @(ticket.Printed ? "Reprint" : "Print")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => TicketAsync(ticket.Id, true)">PDF</button>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public OrderDto Order { get; set; } = null!;
+
+    /// <summary>True when the screen has changes that are not saved; the bill would not show them.</summary>
+    [Parameter] public bool Dirty { get; set; }
+
+    private IReadOnlyList<OrderTicketDto>? _tickets;
+    private string? _reason;
+    private string? _error;
+    private bool _busy;
+
+    private Task BillAsync(bool pdf) => RunAsync(async () =>
+    {
+        var document = await Printing.GetBillAsync(Order.Id);
+        var printer = pdf ? null : await Printer.FindAsync(Order.BranchId, document.DocumentType);
+        await Printer.PrintAsync(document, printer);
+    });
+
+    private Task TicketAsync(Guid ticketId, bool pdf) => RunAsync(async () =>
+    {
+        var document = await Printing.GetKotAsync(ticketId);
+        var printer = pdf ? null : await Printer.FindAsync(Order.BranchId, document.DocumentType);
+        await Printer.PrintAsync(document, printer, document.IsReprint ? _reason : null);
+        _tickets = await Printing.GetTicketsAsync(Order.Id);
+    });
+
+    private Task ToggleAsync() => RunAsync(async () =>
+        _tickets = _tickets is null ? await Printing.GetTicketsAsync(Order.Id) : null);
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _error = null;
+        _busy = true;
+
+        try
+        {
+            await action();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

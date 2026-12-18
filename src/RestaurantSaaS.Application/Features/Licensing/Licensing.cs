@@ -267,12 +267,18 @@ internal sealed class DeactivateLicenseHandler(
             throw new RequestRejectedException("file_delete_failed", "The license was freed on the server, but the file license.lic could not be deleted. Delete it by hand and restart the app.");
         }
 
+        // The records of this license belong to the freed activation: remove them (soft delete), so a
+        // new key starts a clean chain and an old record can never be matched with the next file.
+        var records = await db.Set<LicenseRecord>().IgnoreQueryFilters().Where(r => !r.IsDeleted).ToListAsync(ct);
+        db.Set<LicenseRecord>().RemoveRange(records);
+        db.Set<LicenseClockMark>().RemoveRange(await db.Set<LicenseClockMark>().IgnoreQueryFilters().Where(m => !m.IsDeleted).ToListAsync(ct));
+
         if (await db.Tenants.IgnoreQueryFilters().AnyAsync(t => !t.IsDeleted, ct))
         {
             audit.Add("License.Deactivated", nameof(LicenseRecord), payload.LicenseId, null, new { payload.KeyHint, payload.LicenseType });
-            await db.SaveChangesAsync(ct);
         }
 
+        await db.SaveChangesAsync(ct);
         return await gate.RefreshAsync(LicenseCheckTrigger.Startup, ct);
     }
 }

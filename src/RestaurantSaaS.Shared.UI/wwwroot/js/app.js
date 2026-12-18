@@ -42,3 +42,183 @@ window.rsIdle = {
     this._ref = null;
   }
 };
+
+// M10 printing: a slip is drawn on a canvas, so English and Urdu are shaped by the browser.
+window.rsPrint = (function () {
+  var FAMILY = "'Segoe UI', Arial, 'Noto Nastaliq Urdu', sans-serif";
+  var MARGIN = 6;
+
+  function loadImage(src) {
+    return new Promise(function (resolve) {
+      var image = new Image();
+      image.onload = function () { resolve(image); };
+      image.onerror = function () { resolve(null); };
+      image.src = src;
+    });
+  }
+
+  function font(size, bold) { return (bold ? 'bold ' : '') + size + 'px ' + FAMILY; }
+
+  function wrap(context, text, max) {
+    var rows = [];
+    String(text).split(/\r?\n/).forEach(function (part) {
+      var row = '';
+      part.split(' ').forEach(function (word) {
+        var next = row ? row + ' ' + word : word;
+        if (row && context.measureText(next).width > max) { rows.push(row); row = word; } else { row = next; }
+      });
+      rows.push(row);
+    });
+    return rows;
+  }
+
+  async function draw(slip, width) {
+    var rtl = slip.rightToLeft;
+    var factor = rtl ? 1.75 : 1.3;
+    var canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = 8000;
+    var c = canvas.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, width, canvas.height);
+    c.fillStyle = '#000';
+    c.strokeStyle = '#000';
+    c.textBaseline = 'middle';
+    c.direction = rtl ? 'rtl' : 'ltr';
+    var left = MARGIN, right = width - MARGIN, inner = right - left;
+    var y = 10;
+
+    // Text at the start (reading side) and end of a row.
+    function startX(indent) { return rtl ? right - indent : left + indent; }
+    function put(text, x, middle, align) { c.textAlign = align; c.fillText(text, x, middle); }
+
+    for (var i = 0; i < slip.lines.length; i++) {
+      var line = slip.lines[i];
+
+      if (line.kind === 'space') { y += line.size; continue; }
+
+      if (line.kind === 'rule') {
+        c.setLineDash([]);
+        if (line.text === 'dash') {
+          c.lineWidth = 2; c.setLineDash([7, 5]);
+          c.beginPath(); c.moveTo(left, y + 7); c.lineTo(right, y + 7); c.stroke();
+          c.setLineDash([]); y += 14;
+        } else if (line.text === 'double') {
+          c.fillRect(left, y + 4, inner, 2); c.fillRect(left, y + 10, inner, 2); y += 18;
+        } else {
+          c.fillRect(left, y + 4, inner, 3); y += 12;
+        }
+        continue;
+      }
+
+      if (line.kind === 'image') {
+        var image = await loadImage(line.text);
+        if (image) {
+          var scale = Math.min(1, (inner * 0.55) / image.width, 150 / image.height);
+          var w = image.width * scale, h = image.height * scale;
+          c.drawImage(image, (width - w) / 2, y, w, h);
+          y += h + 8;
+        }
+        continue;
+      }
+
+      if (line.kind === 'banner') {
+        var size = line.size;
+        c.font = font(size, true);
+        while (size > 16 && c.measureText(line.text).width > inner - 24) { size -= 2; c.font = font(size, true); }
+        var bh = Math.round(size * (rtl ? 1.7 : 1.35)) + 14;
+        c.fillRect(left, y, inner, bh);
+        c.fillStyle = '#fff';
+        put(line.text, width / 2, y + bh / 2, 'center');
+        c.fillStyle = '#000';
+        y += bh;
+        continue;
+      }
+
+      if (line.kind === 'box') {
+        c.font = font(line.size, true);
+        var boxH = Math.round(line.size * (rtl ? 1.7 : 1.35)) + 18;
+        c.lineWidth = 3;
+        c.setLineDash([]);
+        c.strokeRect(left + 1.5, y + 1.5, inner - 3, boxH - 3);
+        var middle = y + boxH / 2;
+        put(line.text, startX(12), middle, rtl ? 'right' : 'left');
+        put(line.right || '', rtl ? left + 12 : right - 12, middle, rtl ? 'left' : 'right');
+        y += boxH;
+        continue;
+      }
+
+      // text
+      c.font = font(line.size, line.bold);
+      var lineH = Math.round(line.size * factor) + 3;
+      var leadW = 0;
+      if (line.lead) {
+        c.font = font(line.size, true);
+        leadW = Math.max(line.size >= 30 ? 64 : 56, c.measureText(line.lead).width + 14);
+        c.font = font(line.size, line.bold);
+      }
+      var rightW = line.right ? c.measureText(line.right).width + 18 : 0;
+      var textStart = line.indent + leadW;
+      var rows = wrap(c, line.text, inner - textStart - rightW);
+
+      rows.forEach(function (row, index) {
+        var middle = y + lineH / 2;
+        if (line.center) {
+          put(row, width / 2, middle, 'center');
+        } else {
+          put(row, startX(textStart), middle, rtl ? 'right' : 'left');
+        }
+        if (index === 0 && line.lead) {
+          c.font = font(line.size, true);
+          put(line.lead, startX(line.indent), middle, rtl ? 'right' : 'left');
+          c.font = font(line.size, line.bold);
+        }
+        if (index === 0 && line.right) {
+          put(line.right, rtl ? left : right, middle, rtl ? 'left' : 'right');
+        }
+        y += lineH;
+      });
+    }
+
+    var result = document.createElement('canvas');
+    result.width = width;
+    result.height = Math.min(Math.ceil(y + 12), canvas.height);
+    result.getContext('2d').drawImage(canvas, 0, 0);
+    return result;
+  }
+
+  return {
+    // One bit per pixel, 1 = black, rows of width / 8 bytes.
+    raster: async function (slip, width) {
+      var canvas = await draw(slip, width);
+      var pixels = canvas.getContext('2d').getImageData(0, 0, width, canvas.height).data;
+      var bytes = new Uint8Array((width / 8) * canvas.height);
+      for (var y = 0; y < canvas.height; y++) {
+        for (var x = 0; x < width; x++) {
+          var p = (y * width + x) * 4;
+          var light = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
+          if (light < 170) { bytes[y * (width / 8) + (x >> 3)] |= 0x80 >> (x % 8); }
+        }
+      }
+      return bytes;
+    },
+    // Print dialog of the browser or WebView; "Save as PDF" / "Microsoft Print to PDF" gives the PDF.
+    dialog: async function (slip, width) {
+      var url = (await draw(slip, width)).toDataURL('image/png');
+      var frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;width:0;height:0;border:0;';
+      document.body.appendChild(frame);
+      var page = frame.contentWindow.document;
+      page.open();
+      page.write('<style>@page{margin:0}body{margin:0}img{width:72mm;display:block}</style><img src="' + url + '">');
+      page.close();
+      await new Promise(function (resolve) {
+        var image = page.querySelector('img');
+        if (image.complete) { resolve(); } else { image.onload = resolve; }
+      });
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+      setTimeout(function () { frame.remove(); }, 60000);
+    }
+  };
+})();

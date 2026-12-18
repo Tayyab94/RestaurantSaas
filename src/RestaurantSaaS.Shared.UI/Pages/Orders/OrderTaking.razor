@@ -7,6 +7,8 @@
 @inject ICustomerService Customers
 @inject ITableService TableService
 @inject AuthSession Session
+@inject IPrintService Printing
+@inject SlipPrinter Printer
 @inject NavigationManager Nav
 
 <PageTitle>@(_order is null ? "New order" : _order.OrderNumber) | RestoPOS</PageTitle>
@@ -406,6 +408,11 @@ else if (!_canUse)
                         }
                     </div>
                 </div>
+
+                @if (_order is not null)
+                {
+                    <OrderPrintBar @key="_order" Order="_order" Dirty="_dirty" />
+                }
 
                 @* ----- Discount panel ----- *@
                 @if (_panel == Panel.Discount)
@@ -1047,7 +1054,43 @@ else if (!_canUse)
         var result = await OrderService.SendToKitchenAsync(_order.Id);
         ApplyOrder(result.Order);
         _message = $"{result.ItemsSent} item(s) sent to the kitchen (ticket {string.Join(", ", result.TicketNumbers)}).";
+
+        var orderId = result.Order.Id;
+        await PrintKitchenAsync(async () =>
+        {
+            var documents = new List<PrintDocumentDto>();
+
+            foreach (var ticket in (await Printing.GetTicketsAsync(orderId)).Where(t => result.TicketNumbers.Contains(t.TicketNumber)))
+            {
+                documents.Add(await Printing.GetKotAsync(ticket.Id));
+            }
+
+            return (IReadOnlyList<PrintDocumentDto>)documents;
+        });
     });
+
+    // Prints by itself only when a real printer is set up (no print dialog on every send).
+    // A print problem never undoes the order action; the ticket can be printed again from "Kitchen tickets".
+    private async Task<bool> PrintKitchenAsync(Func<Task<IReadOnlyList<PrintDocumentDto>>> load)
+    {
+        try
+        {
+            if (await Printer.FindAsync(_branchId, "Kot") is { } printer)
+            {
+                foreach (var document in await load())
+                {
+                    await Printer.PrintAsync(document, printer);
+                }
+            }
+
+            return true;
+        }
+        catch (ServiceException ex)
+        {
+            _error = "Saved, but the kitchen slip was not printed. " + ex.Message;
+            return false;
+        }
+    }
 
     private Task HoldAsync() => RunAsync(async () =>
     {
@@ -1232,6 +1275,7 @@ else if (!_canUse)
                 ApplyOrder(await OrderService.VoidItemAsync(new VoidOrderItemRequest(orderId, lineId, reasonId, note, approvalId)));
                 _message = "The item was voided.";
                 ClosePanel();
+                await PrintKitchenAsync(() => Printing.GetCancelSlipsAsync(orderId, lineId));
             });
     });
 
@@ -1285,7 +1329,17 @@ else if (!_canUse)
             async approvalId =>
             {
                 await OrderService.CancelAsync(new CancelOrderRequest(orderId, reasonId, note, approvalId));
-                Nav.NavigateTo("orders");
+
+                if (await PrintKitchenAsync(() => Printing.GetCancelSlipsAsync(orderId, null)))
+                {
+                    Nav.NavigateTo("orders");
+                }
+                else
+                {
+                    // Stay, so the cashier sees that the kitchen must be told.
+                    ApplyOrder(await OrderService.GetAsync(orderId));
+                    ClosePanel();
+                }
             });
     });
 }
