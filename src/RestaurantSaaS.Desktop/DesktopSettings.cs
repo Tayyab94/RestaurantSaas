@@ -22,7 +22,9 @@ public sealed record DesktopSettings(AppMode Mode, string ServerUrl, string Data
 
 
     public const string DefaultConnection =
-        "Server=TAYYAB;Database=RestaurantSaaS_1;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+        "Server=TAYYAB;Database=RestaurantSaaS;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+
+    //public const string DefaultConnection = "Data Source = (LocalDB)\\MSSQLLocalDB;AttachDbFilename=|DataDirectory|\\RestaurantSaaS.mdf;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
 
 
 
