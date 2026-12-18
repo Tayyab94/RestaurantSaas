@@ -29,6 +29,8 @@ public static class MauiProgram
 
         builder.Services.AddSingleton(settings);
         builder.Services.AddSharedUi();
+        // Both modes: this PC talks to the printer itself.
+        builder.Services.AddPrinterTransport(true);
         builder.Services.AddSingleton(new AuthSessionOptions { RestoreSession = settings.RememberSignIn });
         builder.Services.AddScoped<ISecureStore, MauiSecureStore>();
 

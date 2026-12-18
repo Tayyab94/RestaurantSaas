@@ -1,3 +1,4 @@
+using RestaurantSaaS.Infrastructure.Services;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -77,6 +78,8 @@ try
     // Web UI. The UI services are added after Razor components so the app's authentication state provider wins.
     builder.Services.AddRazorComponents().AddInteractiveServerComponents();
     builder.Services.AddSharedUi();
+    // Only true when this server is inside the restaurant (on-premise). See docs/M10-Printing.md.
+    builder.Services.AddPrinterTransport(builder.Configuration.GetValue("Printing:AllowServerPrinting", false));
     builder.Services.AddScoped<ISecureStore, ProtectedLocalStorageSecureStore>();
 
     builder.Services.AddHostedService<DatabaseInitializerService>();

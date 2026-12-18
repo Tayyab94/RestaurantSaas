@@ -1,0 +1,224 @@
+@page "/settings/printers"
+@attribute [Authorize(Policy = Permissions.SettingsView)]
+@inject IPrintService Printing
+@inject SlipPrinter Printer
+@inject AuthSession Session
+
+<PageTitle>Printers | RestoPOS</PageTitle>
+
+<PageHeader Title="Printers" Subtitle="Receipt and kitchen printers of a branch">
+    @if (CanManage)
+    {
+        <button type="button" class="btn btn-primary btn-sm" @onclick="() => Edit(null)"><i class="bi bi-plus-lg"></i> New printer</button>
+    }
+</PageHeader>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="alert">@_message</div>
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (Branches.Count > 1)
+{
+    <select class="form-select w-auto mb-3" aria-label="Branch" value="@_branchId" @onchange="BranchChangedAsync">
+        @foreach (var branch in Branches)
+        {
+            <option value="@branch.Id">@branch.Name</option>
+        }
+    </select>
+}
+
+@if (_form is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body row g-2">
+            <div class="col-md-4">
+                <label class="form-label" for="p-name">Name</label>
+                <input id="p-name" class="form-control" maxlength="200" placeholder="Counter printer" @bind="_form.Name" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="p-type">Used for</label>
+                <select id="p-type" class="form-select" @bind="_form.PrinterType">
+                    <option value="Receipt">Bills and receipts</option>
+                    <option value="Kot">Kitchen tickets</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="p-width">Paper</label>
+                <select id="p-width" class="form-select" @bind="_form.PaperWidthMm">
+                    <option value="80">80 mm</option>
+                    <option value="58">58 mm</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="p-conn">Connection</label>
+                <select id="p-conn" class="form-select" @bind="_form.ConnectionType">
+                    <option value="Network">Network (IP)</option>
+                    <option value="Usb">USB (Windows printer)</option>
+                    <option value="Browser">Print dialog / PDF</option>
+                </select>
+            </div>
+            @if (_form.ConnectionType != "Browser")
+            {
+                <div class="col-md-4">
+                    <label class="form-label" for="p-address">@(_form.ConnectionType == "Usb" ? "Windows printer name (exact)" : "IP address")</label>
+                    <input id="p-address" class="form-control" maxlength="200" @bind="_form.Address" />
+                </div>
+            }
+            @if (_form.ConnectionType == "Network")
+            {
+                <div class="col-md-2">
+                    <label class="form-label" for="p-port">Port</label>
+                    <input id="p-port" type="number" class="form-control" @bind="_form.Port" />
+                </div>
+            }
+            <div class="col-12 form-check ms-2">
+                <input id="p-default" type="checkbox" class="form-check-input" @bind="_form.IsDefault" />
+                <label class="form-check-label" for="p-default">Default for this use</label>
+            </div>
+            <div class="col-12 d-flex gap-2">
+                <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="SaveAsync">Save</button>
+                <button type="button" class="btn btn-link" @onclick="() => _form = null">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_printers is null)
+{
+    <p class="text-body-secondary">Loading...</p>
+}
+else if (_printers.Count == 0)
+{
+    <EmptyState Icon="bi-printer" Title="No printers" Message="Without a printer, slips open in the print dialog (also for PDF)." />
+}
+else
+{
+    <div class="list-group">
+        @foreach (var shown in _printers)
+        {
+            var printer = shown;
+            <div class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <div class="flex-grow-1">
+                    <div class="fw-semibold">
+                        @printer.Name
+                        @if (printer.IsDefault)
+                        {
+                            <span class="badge text-bg-secondary">Default</span>
+                        }
+                    </div>
+                    <div class="small text-body-secondary">
+                        @(printer.PrinterType == "Kot" ? "Kitchen tickets" : "Bills") · @printer.ConnectionType · @printer.Address · @printer.PaperWidthMm mm
+                    </div>
+                </div>
+                @if (CanManage)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_busy" @onclick="() => TestAsync(printer)">Test print</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(printer)">Edit</button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick="() => _deleteId = printer.Id">Delete</button>
+                    if (_deleteId == printer.Id)
+                    {
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@_busy" @onclick="() => DeleteAsync(printer.Id)">Confirm delete</button>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private sealed class Form
+    {
+        public Guid? Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string PrinterType { get; set; } = "Receipt";
+        public string ConnectionType { get; set; } = "Network";
+        public string? Address { get; set; }
+        public int? Port { get; set; } = 9100;
+        public int PaperWidthMm { get; set; } = 80;
+        public bool IsDefault { get; set; } = true;
+    }
+
+    private IReadOnlyList<PrinterDto>? _printers;
+    private Form? _form;
+    private Guid _branchId;
+    private Guid? _deleteId;
+    private string? _message;
+    private string? _error;
+    private bool _busy;
+
+    private bool CanManage => Session.Has(Permissions.SettingsManage);
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override Task OnInitializedAsync()
+    {
+        _branchId = (Branches.FirstOrDefault(b => b.IsDefault) ?? Branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        return RunAsync(LoadAsync);
+    }
+
+    private async Task LoadAsync() => _printers = await Printing.GetPrintersAsync(_branchId);
+
+    private Task BranchChangedAsync(ChangeEventArgs e)
+    {
+        _branchId = Guid.Parse(e.Value?.ToString() ?? string.Empty);
+        _form = null;
+        return RunAsync(LoadAsync);
+    }
+
+    private void Edit(PrinterDto? p) => _form = p is null
+        ? new Form()
+        : new Form
+        {
+            Id = p.Id, Name = p.Name, PrinterType = p.PrinterType, ConnectionType = p.ConnectionType,
+            Address = p.Address, Port = p.Port ?? 9100, PaperWidthMm = p.PaperWidthMm, IsDefault = p.IsDefault,
+        };
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var f = _form!;
+        await Printing.SavePrinterAsync(new SavePrinterRequest(
+            f.Id, _branchId, f.Name, f.PrinterType, f.ConnectionType, f.Address, f.Port, f.PaperWidthMm, f.IsDefault));
+        _form = null;
+        _message = "Printer saved.";
+        await LoadAsync();
+    });
+
+    private Task DeleteAsync(Guid id) => RunAsync(async () =>
+    {
+        await Printing.DeletePrinterAsync(id);
+        _deleteId = null;
+        await LoadAsync();
+    });
+
+    private Task TestAsync(PrinterDto printer) => RunAsync(async () =>
+    {
+        await Printer.PrintAsync(await Printing.GetTestSlipAsync(printer.Id), printer);
+        _message = "Test page sent.";
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _message = null;
+        _error = null;
+        _busy = true;
+
+        try
+        {
+            await action();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Errors.Count > 0 ? string.Join(" ", ex.Errors.SelectMany(e => e.Value)) : ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
