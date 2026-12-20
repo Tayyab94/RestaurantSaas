@@ -22,5 +22,8 @@ public interface IPrintService
 
     Task<PrintDocumentDto> GetBillAsync(Guid orderId, CancellationToken ct = default);
 
+    /// <summary>The receipt of an invoice (M11). It is marked DUPLICATE when it was printed before.</summary>
+    Task<PrintDocumentDto> GetInvoiceAsync(Guid invoiceId, CancellationToken ct = default);
+
     Task LogAsync(LogPrintRequest request, CancellationToken ct = default);
 }

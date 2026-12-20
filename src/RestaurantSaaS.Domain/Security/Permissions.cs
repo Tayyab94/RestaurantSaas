@@ -36,6 +36,9 @@ public static class Permissions
     public const string OrderVoid = "Order.Void";
     public const string DiscountApply = "Discount.Apply";
 
+    public const string PaymentTake = "Payment.Take";
+    public const string InvoiceView = "Invoice.View";
+
     public const string ReportView = "Report.View";
 
     public const string LicenseView = "License.View";
@@ -71,6 +74,8 @@ public const string LicenseGenerate = "License.Generate";
         new(OrderCreate, "Orders", "Take orders"),
         new(OrderVoid, "Orders", "Void or cancel orders and items"),
         new(DiscountApply, "Orders", "Give discounts"),
+        new(PaymentTake, "Billing", "Bill and take payments"),
+        new(InvoiceView, "Billing", "View and reprint invoices"),
         new(ReportView, "Reports", "View reports"),
         new(LicenseView, "License", "View the license"),
         new(LicenseActivate, "License", "Activate or renew the license"),

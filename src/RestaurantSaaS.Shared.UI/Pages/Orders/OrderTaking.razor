@@ -400,9 +400,12 @@ else if (!_canUse)
                                         <button type="button" class="btn btn-outline-danger flex-fill" disabled="@_busy" @onclick="OpenCancel">@(_order is null ? "Discard" : "Cancel order")</button>
                                     </div>
 
-                                    <button type="button" class="btn btn-outline-secondary" disabled title="Payment comes with the Billing module (M11)">
-                                        <i class="bi bi-cash-coin"></i> Bill and pay (soon)
-                                    </button>
+                                    @if (Session.Has(Permissions.PaymentTake))
+                                    {
+                                        <button type="button" class="btn btn-success" disabled="@(_busy || (_order is null && _cart.Count == 0) || (_order is not null && !_dirty && _order.Lines.All(l => l.IsVoided)))" @onclick="PayClickAsync">
+                                            <i class="bi bi-cash-coin"></i> Bill and pay
+                                        </button>
+                                    }
                                 }
                             </div>
                         }
@@ -1035,6 +1038,17 @@ else if (!_canUse)
             _busy = false;
         }
     }
+
+    // M11: the order is saved first, so the bill shows what is on the screen. Then the payment screen opens.
+    private Task PayClickAsync() => RunAsync(async () =>
+    {
+        if (!await EnsureSavedAsync() || _order is null)
+        {
+            return;
+        }
+
+        Nav.NavigateTo($"orders/{_order.Id}/pay");
+    });
 
     private Task SaveClickAsync() => RunAsync(async () =>
     {

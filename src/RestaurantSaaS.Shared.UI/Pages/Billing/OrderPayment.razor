@@ -1,0 +1,582 @@
+@page "/orders/{OrderId:guid}/pay"
+@attribute [Authorize(Policy = Permissions.PaymentTake)]
+@inject IBillingService Billing
+@inject IPrintService Printing
+@inject SlipPrinter Printer
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>Bill and pay | RestoPOS</PageTitle>
+
+@if (_bill is null)
+{
+    <PageHeader Title="Bill and pay" Subtitle="Loading the bill" />
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+        <a class="btn btn-outline-secondary" href="orders">Back to orders</a>
+    }
+    else
+    {
+        <div class="text-body-secondary">Loading...</div>
+    }
+
+    return;
+}
+
+<PageHeader Title="@($"Bill and pay · {_bill.OrderNumber}")"
+            Subtitle="@(_bill.TableLabel is null ? _bill.OrderType : $"Table {_bill.TableLabel}")">
+    @if (!Completed)
+    {
+        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="BackAsync">
+            <i class="bi bi-arrow-left"></i> Back to order
+        </button>
+    }
+    else
+    {
+        <a class="btn btn-primary btn-sm" href="orders"><i class="bi bi-receipt"></i> Orders</a>
+    }
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_message is not null)
+{
+    <div class="alert alert-success" role="status">@_message</div>
+}
+
+@if (Completed)
+{
+    <div class="card mb-3">
+        <div class="card-body text-center py-4">
+            <div class="display-6"><i class="bi bi-check-circle text-success"></i> Paid</div>
+            <div class="fs-5 mt-2">Total @Money(_bill.TotalAmount) @_bill.CurrencyCode</div>
+            @if (_lastChange > 0)
+            {
+                <div class="fs-3 mt-2">Change: <strong>@Money(_lastChange)</strong></div>
+            }
+            <div class="small text-body-secondary mt-2">The table is free again.</div>
+        </div>
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        @* ----- The bill ----- *@
+        <div class="card mb-3">
+            <div class="card-header">Bill</div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-7 fw-normal">Subtotal</dt><dd class="col-5 text-end">@Money(_bill.SubTotal)</dd>
+                    @if (_bill.DiscountAmount > 0)
+                    {
+                        <dt class="col-7 fw-normal">Discount</dt><dd class="col-5 text-end">-@Money(_bill.DiscountAmount)</dd>
+                    }
+                    @if (_bill.ServiceCharge > 0)
+                    {
+                        <dt class="col-7 fw-normal">Service charge</dt><dd class="col-5 text-end">@Money(_bill.ServiceCharge)</dd>
+                    }
+                    @if (_bill.TaxAmount > 0)
+                    {
+                        <dt class="col-7 fw-normal">Tax</dt><dd class="col-5 text-end">@Money(_bill.TaxAmount)</dd>
+                    }
+                    @if (_bill.RoundOff != 0)
+                    {
+                        <dt class="col-7 fw-normal">Rounding</dt><dd class="col-5 text-end">@Money(_bill.RoundOff)</dd>
+                    }
+                    <dt class="col-7 fs-5">Total (@_bill.CurrencyCode)</dt><dd class="col-5 text-end fs-5 fw-bold">@Money(_bill.TotalAmount)</dd>
+                    @if (_bill.PaidAmount > 0)
+                    {
+                        <dt class="col-7 fw-normal">Paid so far</dt><dd class="col-5 text-end">@Money(_bill.PaidAmount)</dd>
+                        <dt class="col-7">Balance</dt><dd class="col-5 text-end fw-semibold">@Money(_bill.BalanceAmount)</dd>
+                    }
+                </dl>
+            </div>
+        </div>
+
+        @* ----- Invoices already made ----- *@
+        @if (_bill.Invoices.Count > 0)
+        {
+            <div class="card mb-3">
+                <div class="card-header">Invoices</div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var shown in _bill.Invoices)
+                    {
+                        var invoice = shown;
+                        <li class="list-group-item">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div class="flex-grow-1">
+                                    <strong>@invoice.InvoiceNumber</strong>
+                                    @if (invoice.SplitLabel is not null)
+                                    {
+                                        <span class="text-body-secondary"> · @invoice.SplitLabel</span>
+                                    }
+                                    <span class="badge @StatusBadge(invoice.Status) ms-1">@StatusText(invoice.Status)</span>
+                                    <div class="small text-body-secondary">
+                                        Total @Money(invoice.TotalAmount)
+                                        @if (invoice.PaidAmount > 0)
+                                        {
+                                            <text> · Paid @Money(invoice.PaidAmount)</text>
+                                        }
+                                        @if (invoice.BalanceAmount > 0 && invoice.Status != "Open")
+                                        {
+                                            <text> · Due @Money(invoice.BalanceAmount)</text>
+                                        }
+                                    </div>
+                                </div>
+
+                                @if (IsPayable(invoice) && invoice.Id != CurrentInvoice?.Id)
+                                {
+                                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_busy" @onclick="() => Select(invoice.Id)">Pay this</button>
+                                }
+
+                                @if (invoice.Status == "Open" && !Completed)
+                                {
+                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick="() => CancelInvoiceAsync(invoice.Id)">Cancel</button>
+                                }
+
+                                @if (invoice.Status is "Paid" or "PartiallyPaid" && CanPrint)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => PrintAsync(invoice.Id, false)">
+                                        <i class="bi bi-printer"></i> @(invoice.PrintCount > 0 ? "Reprint" : "Print")
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => PrintAsync(invoice.Id, true)">PDF</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @* ----- Split the bill ----- *@
+        @if (!Completed && _bill.UnbilledLines.Count > 0 && (_bill.Invoices.Count > 0 || _bill.CanSplitEqual || _bill.UnbilledLines.Count > 1))
+        {
+            <div class="card mb-3">
+                <div class="card-header d-flex align-items-center">
+                    <span class="flex-grow-1">Split the bill</span>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _splitOpen = !_splitOpen">@(_splitOpen ? "Close" : "Open")</button>
+                </div>
+
+                @if (_splitOpen)
+                {
+                    <div class="card-body">
+                        <p class="small text-body-secondary mb-2">
+                            Tick the items one guest pays for and make an invoice for them. Do this again for the next guest.
+                            The last invoice takes everything that is left, so the invoices always add up to the bill.
+                        </p>
+
+                        @foreach (var line in _bill.UnbilledLines.Where(l => l.OrderItemId.HasValue))
+                        {
+                            var id = line.OrderItemId!.Value;
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="l-@id" checked="@_selected.Contains(id)" @onchange="e => Toggle(id, e)" />
+                                <label class="form-check-label d-flex" for="l-@id">
+                                    <span class="flex-grow-1">@Qty(line.Quantity) x @line.ItemName@(line.VariantName is null ? "" : $" ({line.VariantName})")</span>
+                                    <span class="ms-3">@Money(line.Amount)</span>
+                                </label>
+                            </div>
+                        }
+
+                        <div class="mt-2 d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-primary btn-sm" disabled="@(_busy || _selected.Count == 0)" @onclick="MakeItemsInvoiceAsync">
+                                Make invoice for @_selected.Count item(s)
+                            </button>
+                        </div>
+
+                        @if (_bill.CanSplitEqual)
+                        {
+                            <hr />
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span>Or split equally between</span>
+                                <select class="form-select form-select-sm w-auto" aria-label="Number of parts" @bind="_parts">
+                                    @for (var n = 2; n <= 10; n++)
+                                    {
+                                        <option value="@n">@n</option>
+                                    }
+                                </select>
+                                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_busy" @onclick="MakeEqualAsync">Split equally</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="col-lg-6">
+        @* ----- Payment ----- *@
+        @if (!Completed)
+        {
+            <div class="card">
+                <div class="card-header">
+                    Payment
+                    @if (CurrentInvoice is { } current)
+                    {
+                        <span class="text-body-secondary"> · @current.InvoiceNumber@(current.SplitLabel is null ? "" : " · " + current.SplitLabel)</span>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (Due <= 0)
+                    {
+                        <div class="text-body-secondary">There is nothing to pay. Make an invoice for the items first.</div>
+                    }
+                    else
+                    {
+                        <div class="d-flex align-items-baseline justify-content-between">
+                            <span class="fs-5">Amount due</span>
+                            <span class="display-6 fw-bold">@Money(Due)</span>
+                        </div>
+
+                        @foreach (var method in _bill.Methods)
+                        {
+                            var entry = Entry(method.Id);
+                            <div class="row g-2 align-items-center mt-1">
+                                <label class="col-4 col-form-label" for="m-@method.Id">@method.Name</label>
+                                <div class="col-8">
+                                    <input id="m-@method.Id" type="number" inputmode="decimal" min="0" step="@Step" class="form-control form-control-lg"
+                                           placeholder="0" @bind="entry.Amount" @bind:event="oninput" />
+                                </div>
+                                @if (method.RequiresReference && (entry.Amount ?? 0) > 0)
+                                {
+                                    <div class="col-8 offset-4">
+                                        <input type="text" class="form-control form-control-sm" maxlength="100" placeholder="Reference number"
+                                               aria-label="Reference number for @method.Name" @bind="entry.Reference" @bind:event="oninput" />
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @if (CashMethod is not null)
+                        {
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <button type="button" class="btn btn-outline-secondary" @onclick="() => SetCash(Math.Max(0, Due - NonCash))">Exact</button>
+                                @foreach (var quick in new[] { 500m, 1000m, 5000m })
+                                {
+                                    var value = quick;
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="() => SetCash(value)">@Money(value)</button>
+                                }
+                                <button type="button" class="btn btn-link" @onclick="ClearEntries">Clear</button>
+                            </div>
+                        }
+
+                        <hr />
+                        <div class="d-flex justify-content-between">
+                            <span>Balance after this payment</span>
+                            <strong>@Money(Math.Max(0, Remaining))</strong>
+                        </div>
+                        <div class="d-flex justify-content-between fs-4">
+                            <span>Change</span>
+                            <strong>@Money(Change)</strong>
+                        </div>
+
+                        @if (Applied > 0 && Remaining > 0)
+                        {
+                            <div class="alert alert-warning py-1 px-2 small mt-2 mb-0">Part payment: the rest stays due and the table stays open.</div>
+                        }
+
+                        @if (NonCash > Due)
+                        {
+                            <div class="alert alert-danger py-1 px-2 small mt-2 mb-0">Card and other non-cash payments cannot be more than the amount due.</div>
+                        }
+
+                        <div class="d-grid mt-3">
+                            <button type="button" class="btn btn-success btn-lg" disabled="@(!CanConfirm)" @onclick="PayAsync">
+                                <i class="bi bi-cash-coin"></i> Confirm payment
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private sealed class PayEntry
+    {
+        public decimal? Amount { get; set; }
+
+        public string? Reference { get; set; }
+    }
+
+    [Parameter] public Guid OrderId { get; set; }
+
+    private BillDto? _bill;
+    private readonly Dictionary<Guid, PayEntry> _entries = [];
+    private readonly HashSet<Guid> _selected = [];
+    private Guid? _selectedInvoiceId;
+    private Guid _createRequestId = Guid.NewGuid();
+    private Guid _payRequestId = Guid.NewGuid();
+    private bool _splitOpen;
+    private int _parts = 2;
+    private bool _busy;
+    private string? _error;
+    private string? _message;
+    private decimal _lastChange;
+
+    private bool Completed => _bill?.OrderStatus == "Completed";
+
+    private bool CanPrint => Session.Has(Permissions.InvoiceView);
+
+    private string Step => _bill?.DecimalPlaces switch
+    {
+        0 => "1",
+        1 => "0.1",
+        3 => "0.001",
+        _ => "0.01",
+    };
+
+    private static bool IsPayable(InvoiceDto invoice) => invoice.Status is "Open" or "PartiallyPaid";
+
+    /// <summary>The invoice being paid: the one picked, else the first that can take a payment.</summary>
+    private InvoiceDto? CurrentInvoice =>
+        _bill?.Invoices.FirstOrDefault(i => i.Id == _selectedInvoiceId && IsPayable(i)) ?? _bill?.Invoices.FirstOrDefault(IsPayable);
+
+    /// <summary>No invoice yet: paying makes one invoice for the whole bill.</summary>
+    private bool WholeBill => _bill is { Invoices.Count: 0, UnbilledLines.Count: > 0 };
+
+    private decimal Due => CurrentInvoice?.BalanceAmount ?? (WholeBill ? _bill!.TotalAmount : 0m);
+
+    private BillMethodDto? CashMethod => _bill?.Methods.FirstOrDefault(m => m.MethodType == "Cash");
+
+    private decimal Amount(Guid methodId) => _entries.TryGetValue(methodId, out var e) ? e.Amount ?? 0m : 0m;
+
+    private decimal NonCash => _bill?.Methods.Where(m => m.MethodType != "Cash").Sum(m => Amount(m.Id)) ?? 0m;
+
+    private decimal CashIn => _bill?.Methods.Where(m => m.MethodType == "Cash").Sum(m => Amount(m.Id)) ?? 0m;
+
+    private decimal CashApplied => Math.Min(CashIn, Math.Max(0m, Due - NonCash));
+
+    private decimal Applied => NonCash + CashApplied;
+
+    private decimal Change => CashIn - CashApplied;
+
+    private decimal Remaining => Due - Applied;
+
+    private bool ReferencesOk => _bill!.Methods.All(m =>
+        !m.RequiresReference || Amount(m.Id) <= 0m || !string.IsNullOrWhiteSpace(Entry(m.Id).Reference));
+
+    private bool CanConfirm => !_busy && Due > 0m && Applied > 0m && NonCash <= Due && (CashIn == 0m || CashApplied > 0m) && ReferencesOk;
+
+    private PayEntry Entry(Guid methodId)
+    {
+        if (!_entries.TryGetValue(methodId, out var entry))
+        {
+            entry = new PayEntry();
+            _entries[methodId] = entry;
+        }
+
+        return entry;
+    }
+
+    private string Money(decimal value) => value.ToString("N" + (_bill?.DecimalPlaces ?? 2), System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Qty(decimal value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string StatusText(string status) => status == "PartiallyPaid" ? "Part paid" : status == "Open" ? "Unpaid" : status;
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Paid" => "text-bg-success",
+        "PartiallyPaid" => "text-bg-warning",
+        _ => "text-bg-secondary",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _bill = await Billing.GetBillAsync(OrderId);
+
+            if (_bill.OrderStatus is not ("Completed" or "Cancelled"))
+            {
+                // The tables show Billing (waiting for payment). A failure here must not stop the payment.
+                try
+                {
+                    await Billing.SetBillingAsync(OrderId, true);
+                }
+                catch (ServiceException)
+                {
+                }
+            }
+
+            _selected.Clear();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _message = null;
+        _error = null;
+        _busy = true;
+
+        try
+        {
+            await action();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Select(Guid invoiceId)
+    {
+        _selectedInvoiceId = invoiceId;
+        ClearEntries();
+    }
+
+    private void ClearEntries()
+    {
+        _entries.Clear();
+        _payRequestId = Guid.NewGuid();
+    }
+
+    private void SetCash(decimal amount)
+    {
+        if (CashMethod is not { } cash)
+        {
+            return;
+        }
+
+        Entry(cash.Id).Amount = amount > 0m ? amount : null;
+    }
+
+    private void Toggle(Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            _selected.Add(id);
+        }
+        else
+        {
+            _selected.Remove(id);
+        }
+    }
+
+    private Task MakeItemsInvoiceAsync() => RunAsync(async () =>
+    {
+        _bill = await Billing.CreateInvoicesAsync(
+            new CreateInvoicesRequest(OrderId, Guid.NewGuid(), "Items", _selected.ToList(), null));
+
+        _selected.Clear();
+        _selectedInvoiceId = null;
+        ClearEntries();
+    });
+
+    private Task MakeEqualAsync() => RunAsync(async () =>
+    {
+        _bill = await Billing.CreateInvoicesAsync(new CreateInvoicesRequest(OrderId, Guid.NewGuid(), "Equal", null, _parts));
+        _selectedInvoiceId = null;
+        ClearEntries();
+    });
+
+    private Task CancelInvoiceAsync(Guid invoiceId) => RunAsync(async () =>
+    {
+        _bill = await Billing.CancelInvoiceAsync(invoiceId);
+        _selectedInvoiceId = null;
+        ClearEntries();
+    });
+
+    private Task PayAsync() => RunAsync(async () =>
+    {
+        if (_bill is null)
+        {
+            return;
+        }
+
+        var invoice = CurrentInvoice;
+
+        if (invoice is null)
+        {
+            // The whole bill on one invoice.
+            var ids = _bill.UnbilledLines.Where(l => l.OrderItemId.HasValue).Select(l => l.OrderItemId!.Value).ToList();
+            _bill = await Billing.CreateInvoicesAsync(new CreateInvoicesRequest(OrderId, _createRequestId, "Items", ids, null));
+            invoice = CurrentInvoice;
+        }
+
+        if (invoice is null)
+        {
+            _error = "The invoice could not be made. Reload the bill.";
+            return;
+        }
+
+        var lines = _bill.Methods
+            .Where(m => Amount(m.Id) > 0m)
+            .Select(m => new PaymentLineRequest(m.Id, Amount(m.Id), string.IsNullOrWhiteSpace(Entry(m.Id).Reference) ? null : Entry(m.Id).Reference!.Trim()))
+            .ToList();
+
+        var result = await Billing.PayAsync(new PayInvoiceRequest(invoice.Id, _payRequestId, lines));
+
+        _bill = result.Bill;
+        _lastChange = result.Change;
+        _createRequestId = Guid.NewGuid();
+        _selectedInvoiceId = null;
+        ClearEntries();
+
+        _message = result.Change > 0
+            ? $"Payment received. Give change: {Money(result.Change)}"
+            : "Payment received.";
+
+        if (CanPrint)
+        {
+            await PrintAfterPaymentAsync(result.InvoiceId);
+        }
+    });
+
+    // The receipt prints by itself only when a real printer is set up (no print dialog after every payment).
+    private async Task PrintAfterPaymentAsync(Guid invoiceId)
+    {
+        try
+        {
+            var document = await Printing.GetInvoiceAsync(invoiceId);
+
+            if (await Printer.FindAsync(document.BranchId, document.DocumentType) is { } printer)
+            {
+                await Printer.PrintAsync(document, printer);
+                _bill = await Billing.GetBillAsync(OrderId);
+            }
+        }
+        catch (ServiceException ex)
+        {
+            _error = $"The payment is saved, but the receipt could not be printed: {ex.Message}";
+        }
+    }
+
+    private Task PrintAsync(Guid invoiceId, bool pdf) => RunAsync(async () =>
+    {
+        var document = await Printing.GetInvoiceAsync(invoiceId);
+        var printer = pdf ? null : await Printer.FindAsync(document.BranchId, document.DocumentType);
+        await Printer.PrintAsync(document, printer);
+        _bill = await Billing.GetBillAsync(OrderId);
+    });
+
+    private async Task BackAsync()
+    {
+        if (_bill is not null && _bill.Invoices.Count == 0)
+        {
+            try
+            {
+                await Billing.SetBillingAsync(OrderId, false);
+            }
+            catch (ServiceException)
+            {
+            }
+        }
+
+        Nav.NavigateTo($"orders/{OrderId}");
+    }
+}

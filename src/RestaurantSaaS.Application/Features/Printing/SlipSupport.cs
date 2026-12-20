@@ -64,19 +64,22 @@ internal sealed record SlipText(
     string Waiter, string Cashier, string Customer, string Bill, string TaxNo, string Subtotal, string Discount,
     string Service, string Tax, string Delivery, string Rounding, string Total,
     string Qty, string Item, string Amount, string Date, string Time, string Type, string Items, string Thanks,
-    string NotInvoice, string KitchenOrder, string Ticket, string Phone)
+    string NotInvoice, string KitchenOrder, string Ticket, string Phone,
+    string Invoice, string InvoiceNo, string Received, string Change, string Due, string Paid)
 {
     public static SlipText English { get; } = new(
         "KOT", "DUPLICATE", "CANCELLED", "Order No", "TABLE", "TAKEAWAY", "TOKEN", "Waiter", "Cashier", "Customer",
         "CUSTOMER BILL", "Tax No", "Subtotal", "Discount", "Service charge", "Tax", "Delivery", "Rounding", "GRAND TOTAL",
         "QTY", "ITEM", "AMOUNT", "Date", "Time", "Order type", "Items", "Thank you! Please visit us again.",
-        "This is a bill, not a tax invoice", "KITCHEN ORDER", "Ticket", "Tel");
+        "This is a bill, not a tax invoice", "KITCHEN ORDER", "Ticket", "Tel",
+        "INVOICE", "Invoice No", "Received", "Change", "Balance due", "Paid");
 
     public static SlipText Urdu { get; } = new(
         "کچن آرڈر", "ڈپلیکیٹ", "منسوخ", "آرڈر نمبر", "میز", "ٹیک اوے", "ٹوکن", "ویٹر", "کیشیئر", "گاہک",
         "کسٹمر بل", "ٹیکس نمبر", "کل", "رعایت", "سروس چارج", "ٹیکس", "ڈیلیوری", "راؤنڈنگ", "کل رقم",
         "تعداد", "آئٹم", "رقم", "تاریخ", "وقت", "آرڈر کی قسم", "آئٹمز", "شکریہ! دوبارہ تشریف لائیں۔",
-        "یہ بل ہے، ٹیکس انوائس نہیں", "کچن آرڈر", "ٹکٹ", "فون");
+        "یہ بل ہے، ٹیکس انوائس نہیں", "کچن آرڈر", "ٹکٹ", "فون",
+        "انوائس", "انوائس نمبر", "وصول", "واپس رقم", "بقایا رقم", "ادا شدہ");
 }
 
 internal sealed record PrintContext(
