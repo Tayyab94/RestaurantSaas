@@ -32,6 +32,9 @@ internal sealed class RemotePrintService(RemoteApiClient api) : IPrintService
     public Task<PrintDocumentDto> GetBillAsync(Guid orderId, CancellationToken ct = default) =>
         api.GetAsync<PrintDocumentDto>($"{Root}/orders/{orderId}/bill", ct);
 
+    public Task<PrintDocumentDto> GetInvoiceAsync(Guid invoiceId, CancellationToken ct = default) =>
+        api.GetAsync<PrintDocumentDto>($"{Root}/invoices/{invoiceId}", ct);
+
     public Task LogAsync(LogPrintRequest request, CancellationToken ct = default) =>
         api.PostAsync($"{Root}/log", request, authenticated: true, ct);
 }

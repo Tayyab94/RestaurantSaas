@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<NumberSequenceService>();
         services.AddScoped<TableStatusService>();
         services.AddScoped<OrderTotalsService>();
+        services.AddScoped<Features.Billing.InvoiceMath>();
         services.AddScoped<OrderApprovalChecker>();
         services.AddScoped<Features.Printing.PrintContextReader>();
         services.AddScoped<Features.Printing.KotWriter>();
@@ -86,6 +87,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerService, LocalCustomerService>();
         services.AddScoped<IOrderService, LocalOrderService>();
         services.AddScoped<IPrintService, LocalPrintService>();
+        services.AddScoped<IBillingService, LocalBillingService>();
         return services;
     }
 }

@@ -1,0 +1,180 @@
+@page "/billing/invoices"
+@attribute [Authorize(Policy = Permissions.InvoiceView)]
+@inject IBillingService Billing
+@inject IPrintService Printing
+@inject SlipPrinter Printer
+@inject AuthSession Session
+
+<PageTitle>Invoices | RestoPOS</PageTitle>
+
+<PageHeader Title="Invoices" Subtitle="Find an invoice of a day and print its receipt again" />
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<div class="card">
+    <div class="card-header gap-2 flex-wrap">
+        <form class="table-search" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+            <i class="bi bi-search"></i>
+            <input type="search" class="form-control form-control-sm" placeholder="Invoice or order number" aria-label="Search invoices"
+                   @bind="_search" @bind:event="oninput" @bind:after="LoadAsync" />
+        </form>
+
+        @if (Branches.Count > 1)
+        {
+            <select class="form-select form-select-sm w-auto" aria-label="Branch" @bind="_branchId" @bind:after="LoadAsync">
+                @foreach (var branch in Branches)
+                {
+                    <option value="@branch.Id">@branch.Name</option>
+                }
+            </select>
+        }
+
+        <input type="date" class="form-control form-control-sm w-auto" aria-label="Date" @bind="_date" @bind:after="LoadAsync" />
+    </div>
+
+    @if (_rows is null)
+    {
+        <div class="card-body text-body-secondary">Loading...</div>
+    }
+    else if (_rows.Count == 0)
+    {
+        <div class="card-body text-body-secondary">No invoices for this day.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Invoice</th>
+                        <th scope="col">Order</th>
+                        <th scope="col">Time</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="text-end">Total</th>
+                        <th scope="col" class="text-end">Paid</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var shown in _rows)
+                    {
+                        var row = shown;
+                        <tr>
+                            <td>
+                                @row.InvoiceNumber
+                                @if (row.SplitLabel is not null)
+                                {
+                                    <div class="small text-body-secondary">@row.SplitLabel</div>
+                                }
+                            </td>
+                            <td>@row.OrderNumber</td>
+                            <td>@row.IssuedAt.ToLocalTime().ToString("HH:mm")</td>
+                            <td><span class="badge @Badge(row.Status)">@Text(row.Status)</span></td>
+                            <td class="text-end">@row.TotalAmount.ToString("N2")</td>
+                            <td class="text-end">@row.PaidAmount.ToString("N2")</td>
+                            <td class="text-end text-nowrap">
+                                @if (row.Status is "Paid" or "PartiallyPaid")
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => PrintAsync(row.Id, false)">
+                                        <i class="bi bi-printer"></i> @(row.PrintCount > 0 ? "Reprint" : "Print")
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => PrintAsync(row.Id, true)">PDF</button>
+                                }
+                                @if (row.OrderId is { } orderId && row.Status is "Open" or "PartiallyPaid")
+                                {
+                                    <a class="btn btn-outline-primary btn-sm" href="orders/@orderId/pay">Pay</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<InvoiceListItemDto>? _rows;
+    private Guid _branchId;
+    private DateTime _date = DateTime.Today;
+    private string _search = string.Empty;
+    private string? _error;
+    private bool _busy;
+    private bool _loading;
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _branchId = (Branches.FirstOrDefault(b => b.IsDefault) ?? Branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading || _branchId == Guid.Empty)
+        {
+            _rows ??= [];
+            return;
+        }
+
+        _loading = true;
+
+        try
+        {
+            _rows = await Billing.GetInvoicesAsync(_branchId, DateOnly.FromDateTime(_date), _search);
+            _error = null;
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _rows ??= [];
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task PrintAsync(Guid invoiceId, bool pdf)
+    {
+        _error = null;
+        _busy = true;
+
+        try
+        {
+            var document = await Printing.GetInvoiceAsync(invoiceId);
+            var printer = pdf ? null : await Printer.FindAsync(document.BranchId, document.DocumentType);
+            await Printer.PrintAsync(document, printer);
+            _loading = false;
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Text(string status) => status switch
+    {
+        "PartiallyPaid" => "Part paid",
+        "Open" => "Unpaid",
+        "Void" => "Cancelled",
+        _ => status,
+    };
+
+    private static string Badge(string status) => status switch
+    {
+        "Paid" => "text-bg-success",
+        "PartiallyPaid" => "text-bg-warning",
+        "Void" => "text-bg-danger",
+        _ => "text-bg-secondary",
+    };
+}

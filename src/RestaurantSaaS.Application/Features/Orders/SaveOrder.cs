@@ -227,6 +227,8 @@ internal sealed class SaveOrderHandler(
                 throw new RequestRejectedException("order_closed", "This order can no longer be changed.");
             }
 
+            await OrderLoader.RequireNotBilledAsync(db, order.Id, ct);
+
             if (order.OrderType != type)
             {
                 throw new RequestRejectedException("order_type_fixed", "The type of an order cannot be changed.");

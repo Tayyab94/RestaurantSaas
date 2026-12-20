@@ -187,6 +187,17 @@ internal sealed class LogPrintHandler(IApplicationDbContext db, ICurrentUser cur
             ReprintReason = r.IsCancelSlip ? CancelSlip : string.IsNullOrWhiteSpace(r.Reason) ? null : r.Reason.Trim(),
         });
 
+        // M11: a printed receipt counts on its invoice. (The M10 bill logs the order id here, which matches no invoice.)
+        if (type == DocumentType.Invoice && !r.IsCancelSlip && r.Status != "Failed")
+        {
+            var invoice = await db.Set<Invoice>().FirstOrDefaultAsync(i => i.Id == r.DocumentId, ct);
+
+            if (invoice is not null)
+            {
+                invoice.PrintCount++;
+            }
+        }
+
         if (type == DocumentType.Kot && !r.IsCancelSlip && r.Status != "Failed")
         {
             var ticket = await db.Set<KitchenTicket>().FirstOrDefaultAsync(t => t.Id == r.DocumentId, ct);

@@ -30,6 +30,9 @@ internal sealed class LocalPrintService(LocalExecutor executor) : IPrintService
     public Task<PrintDocumentDto> GetBillAsync(Guid orderId, CancellationToken ct = default) =>
         executor.SendAsync(new GetBillSlipQuery(orderId), ct);
 
+    public Task<PrintDocumentDto> GetInvoiceAsync(Guid invoiceId, CancellationToken ct = default) =>
+        executor.SendAsync(new GetInvoiceSlipQuery(invoiceId), ct);
+
     public async Task LogAsync(LogPrintRequest request, CancellationToken ct = default) =>
         await executor.SendAsync(new LogPrintCommand(request), ct);
 }

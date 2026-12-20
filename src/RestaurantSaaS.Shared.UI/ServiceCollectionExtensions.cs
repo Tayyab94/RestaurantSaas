@@ -65,6 +65,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICustomerService, RemoteCustomerService>();
         services.AddScoped<IOrderService, RemoteOrderService>();
         services.AddScoped<IPrintService, RemotePrintService>();
+        services.AddScoped<IBillingService, RemoteBillingService>();
 
         return services;
     }

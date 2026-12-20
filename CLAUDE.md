@@ -135,6 +135,8 @@ Passwords and PINs only as PBKDF2 hashes (`IPasswordHasher`). Every sign-in fail
 | `docs/M05-Business-Settings.md` | How business settings work, where data is stored, assumptions, and manual checks |
 | `docs/M08-Customers.md` | How customers, addresses and groups work, assumptions, and manual checks |
 | `docs/M09-Order-Taking.md` | How orders work, rules, assumptions, and manual checks |
+| `docs/M10-Printing.md` | How printing works, slips, printers, manual checks |
+| `docs/M11-Billing.md` | How billing and payments work, split rules, assumptions, and manual checks |
 | `docs/License-Testing.md` | How to test and reset license states in development |
 | UI/UX Specification, Test Plan, Deployment Guide, Project Plan | As named |
 
@@ -210,16 +212,26 @@ Read `docs/M09-Order-Taking.md` before touching orders. **No schema change, so n
 
 Read `docs/M10-Printing.md` before touching printing. **No schema change, so no migration.** Service `IPrintService` (content and log), `IPrinterTransport` (registered by the host), `SlipPrinter` (Shared.UI), use cases in `Application/Features/Printing`. M11 must print the invoice with the same `SlipBuilder` and `SlipPrinter`.
 
+## 12f. Billing and Payments (M11) in short
+
+Read `docs/M11-Billing.md` before touching billing. **No schema change, so no migration.** Service `IBillingService` (bill, split into invoices, pay, invoice list), use cases in `Application/Features/Billing`, screens `Shared.UI/Pages/Billing` (`/orders/{id}/pay`, `/billing/invoices`). The receipt is `GetInvoiceSlipQuery` in `Features/Printing/InvoiceSlip.cs` (same `SlipBuilder`, `SlipPrinter`).
+
+- **Reuse, do not rebuild:** totals of a split come from `InvoiceMath` (uses `BillCalculator`); the invoice that takes the last lines gets the remainder, so invoices always add up to the order. Numbers through `NumberSequenceService`; tables through `TableStatusService`.
+- **Rules:** cash may exceed the due amount (change), non-cash may not; part payment keeps the order open; credit is refused until M21; no tips until Phase 2; once an invoice exists the order cannot be changed (`order_billed`); a paid invoice is never cancelled (that is a return, M20). Permissions: `Payment.Take`, `Invoice.View`.
+
 ## 13. Where we are
 
-Modules M00 to M09 are written. The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M11 are written (M11 is not compiled or run yet). The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
 - **Word documents are older than the code:** `FRS.docx` and `Module_Status.docx` (v1.0) still show M04 and M05 as not done. This file is the newer truth until they are rebuilt.
 - **M06 Menu Management:** written (categories, items, sizes, modifier groups, stations, price history, on/off, POS view, sample menu of 60 items). The owner built it and the migration is done. Manual checks are in `docs/M06-Menu-Management.md`.
 - **M07 Tables:** written (floors, tables, bulk add, floor map with colours and auto-refresh, manual Free/Reserved, test statuses, `TableStatusService` for M09/M11). The build succeeded (owner, M08 session); not yet run. Manual checks are in `docs/M07-Tables.md`.
-- **M08 Customers:** written (customer list with search while typing, editor with addresses, groups with discount, lookup by phone for M09, `Customer.View` and `Customer.Manage`). **Not yet built or run.** Existing businesses must give the two new permissions to Manager, Cashier and Waiter in Roles. Manual checks are in `docs/M08-Customers.md`.
-- **M09 Order Taking:** written (open orders list, order-taking screen with item sheet for sizes and add-ons, customer attach, takeaway token, hold and resume, send to kitchen creating a `KitchenTicket`, discount with role limits and manager PIN, void of sent lines, cancel, group discount). **Not yet built or run.** No migration. Manual checks and assumptions are in `docs/M09-Order-Taking.md`.
-- **M10 KOT and Invoice Printing:** written. **Not yet built, run or tried on a printer.** Details in `docs/M10-Printing.md`.
-- **Next module: M11 Billing and Payments**, after M10 is built and checked.
+- **M08 Customers:** written (customer list with search while typing, editor with addresses, groups with discount, lookup by phone for M09, `Customer.View` and `Customer.Manage`). **Built by the owner (18 Dec 2026), used while testing M10.** Existing businesses must give the two new permissions to Manager, Cashier and Waiter in Roles. Manual checks are in `docs/M08-Customers.md`.
+- **M09 Order Taking:** written (open orders list, order-taking screen with item sheet for sizes and add-ons, customer attach, takeaway token, hold and resume, send to kitchen creating a `KitchenTicket`, discount with role limits and manager PIN, void of sent lines, cancel, group discount). **Built by the owner (18 Dec 2026), used while testing M10.** No migration. Manual checks and assumptions are in `docs/M09-Order-Taking.md`.
+- **M10 KOT and Invoice Printing:** written, built and run by the owner. The bill opened in the print dialog with the new professional layout (see `docs/M10-Printing.md`). **Not yet tried on a real 58 mm or 80 mm thermal printer**, so the "done when" of M10 is only partly confirmed. No migration.
+- **License fix (18 Dec 2026):** after restart the app showed "The license was changed". Cause: dates read back from the database have `Kind = Unspecified`, so `ToString("O")` lost the "Z" and the record hash did not match. `LicenseChecker` now accepts both kinds and stores dates as UTC to whole microseconds (`Stable`). The clock mark accepts any known fingerprint. Deactivate now also soft-deletes `LicenseRecords` and `LicenseClockMarks`. **Rule: never hash or sign a `DateTime` read from the database without fixing its Kind and precision first.**
+- **Rule (owner, 18 Dec 2026): the database keeps only what the business needs.** `LicenseCheckLog` is no longer written (nobody read it); a bad license check goes to the application log (`ILogger`). The table and the entity still exist and stay empty; remove them with the next migration clean-up. Do not add a log table that no screen or report reads.
+- **M11 Billing and Payments:** written on 19 Dec 2026 (bill screen, split by items or equal parts, multi-method payment with change, part payment, receipt with invoice number and payments, invoice list with reprint, new permissions `Payment.Take` and `Invoice.View`). **Not compiled or run yet; no migration.** Existing businesses must give the two new permissions to Manager and Cashier in Roles. Assumptions and manual checks are in `docs/M11-Billing.md`.
+- **Next module: M12 Basic Reports and Dashboard** (its done-when: report totals equal the sum of invoices). Credit sales (Udhaar) wait for M21, tips for Phase 2, shifts for M15.

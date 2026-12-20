@@ -30,7 +30,19 @@ internal static class OrderLoader
             throw new RequestRejectedException("order_closed", "This order is already closed.");
         }
 
+        await RequireNotBilledAsync(db, order.Id, ct);
+
         return order;
+    }
+
+    /// <summary>M11: once an invoice exists the order is fixed. Cancel the unpaid invoices first, or use a return.</summary>
+    public static async Task RequireNotBilledAsync(IApplicationDbContext db, Guid orderId, CancellationToken ct)
+    {
+        if (await db.Set<Invoice>().AnyAsync(i => i.OrderId == orderId && i.Status != InvoiceStatus.Void, ct))
+        {
+            throw new RequestRejectedException(
+                "order_billed", "This order is already billed. Cancel its unpaid invoices first to change it.");
+        }
     }
 
     public static void RequireEditable(Order order)

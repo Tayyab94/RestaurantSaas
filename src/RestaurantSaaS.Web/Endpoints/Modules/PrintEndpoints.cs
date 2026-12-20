@@ -33,6 +33,9 @@ public static class PrintEndpoints
         group.MapGet("/orders/{orderId:guid}/bill", async (Guid orderId, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
             TypedResults.Ok(await dispatcher.SendAsync(new GetBillSlipQuery(orderId), ct)));
 
+        group.MapGet("/invoices/{id:guid}", async (Guid id, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
+            TypedResults.Ok(await dispatcher.SendAsync(new GetInvoiceSlipQuery(id), ct)));
+
         group.MapGet("/orders/{orderId:guid}/cancel-slips", async (Guid orderId, Guid? orderItemId, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
             TypedResults.Ok(await dispatcher.SendAsync(new GetCancelSlipsQuery(orderId, orderItemId), ct)));
 
