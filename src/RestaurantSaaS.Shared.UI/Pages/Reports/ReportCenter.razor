@@ -1,0 +1,287 @@
+@page "/reports"
+@attribute [Authorize(Policy = Permissions.ReportView)]
+@inject IReportService Reports
+@inject ReportFiles Files
+@inject AuthSession Session
+
+<PageTitle>Reports | RestoPOS</PageTitle>
+
+<PageHeader Title="Reports" Subtitle="Sales reports from paid invoices">
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_report is null || _busy)" @onclick="PrintAsync">
+        <i class="bi bi-printer"></i> Print / PDF
+    </button>
+    <button type="button" class="btn btn-outline-success btn-sm" disabled="@(_report is null || _busy)" @onclick="ExcelAsync">
+        <i class="bi bi-file-earmark-excel"></i> Excel
+    </button>
+</PageHeader>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-3" aria-label="Reports">
+    @foreach (var tab in Tabs)
+    {
+        var key = tab.Key;
+        <li class="nav-item">
+            <button type="button" class="nav-link py-1 px-3 @(_kind == key ? "active" : "")" @onclick="() => SelectAsync(key)">@tab.Label</button>
+        </li>
+    }
+</ul>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap align-items-end gap-3">
+        <div>
+            <label class="form-label small mb-1" for="report-from">From</label>
+            <input id="report-from" type="date" class="form-control form-control-sm" @bind="_from" @bind:after="LoadAsync" />
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="report-to">To</label>
+            <input id="report-to" type="date" class="form-control form-control-sm" @bind="_to" @bind:after="LoadAsync" />
+        </div>
+
+        @if (Branches.Count > 1)
+        {
+            <div>
+                <label class="form-label small mb-1" for="report-branch">Branch</label>
+                <select id="report-branch" class="form-select form-select-sm" @bind="_branchId" @bind:after="LoadAsync">
+                    <option value="@Guid.Empty">All branches</option>
+                    @foreach (var branch in Branches)
+                    {
+                        <option value="@branch.Id">@branch.Name</option>
+                    }
+                </select>
+            </div>
+        }
+
+        <div class="btn-group btn-group-sm" role="group" aria-label="Quick periods">
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => QuickAsync(0, 0)">Today</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => QuickAsync(1, 1)">Yesterday</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => QuickAsync(6, 0)">Last 7 days</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="ThisMonthAsync">This month</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="LastMonthAsync">Last month</button>
+        </div>
+    </div>
+</div>
+
+@if (_report is null)
+{
+    <div class="card"><div class="card-body text-body-secondary">@(_loading ? "Loading..." : "Choose a period to see the report.")</div></div>
+}
+else
+{
+    var report = _report;
+    var check = report.Check;
+
+    <div class="card">
+        <div class="card-body" id="report-print-area">
+            <h2 class="h5 mb-1">@report.Title</h2>
+            <div class="text-body-secondary small mb-3">
+                @report.Scope | @report.From.ToString("dd MMM yyyy") to @report.To.ToString("dd MMM yyyy") | @report.Currency
+            </div>
+
+            @if (report.Rows.Count == 0)
+            {
+                <div class="text-body-secondary">No sales for this period.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 data-table">
+                        <thead>
+                            <tr>
+                                @foreach (var column in report.Columns)
+                                {
+                                    <th scope="col" class="@(column.Format == "text" ? "" : "text-end")">@column.Header</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in report.Rows)
+                            {
+                                <tr>
+                                    @for (var c = 0; c < report.Columns.Count; c++)
+                                    {
+                                        var column = report.Columns[c];
+                                        <td class="@(column.Format == "text" ? "" : "text-end")">@Show(column, row.Cells[c])</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                        @if (report.Totals is { } totals)
+                        {
+                            <tfoot>
+                                <tr class="table-total fw-bold">
+                                    @for (var c = 0; c < report.Columns.Count; c++)
+                                    {
+                                        var column = report.Columns[c];
+                                        <td class="@(column.Format == "text" ? "" : "text-end")">@Show(column, totals.Cells[c])</td>
+                                    }
+                                </tr>
+                            </tfoot>
+                        }
+                    </table>
+                </div>
+            }
+
+            <div class="alert @(check.Matches ? "alert-success" : "alert-danger") small mt-3 mb-2" role="status">
+                @if (check.Matches)
+                {
+                    <i class="bi bi-check-circle"></i>
+                    <span> Checked: @check.Label (@Money(check.InvoiceValue)).</span>
+                }
+                else
+                {
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <span> Difference found: @check.Label. Report @Money(check.ReportValue), invoices @Money(check.InvoiceValue). Please tell support.</span>
+                }
+            </div>
+
+            <ul class="small text-body-secondary mb-0 ps-3">
+                @foreach (var note in report.Notes)
+                {
+                    <li>@note</li>
+                }
+            </ul>
+        </div>
+    </div>
+}
+
+@code {
+    private sealed record Tab(string Key, string Label);
+
+    private static readonly Tab[] Tabs =
+    [
+        new(ReportKinds.Daily, "Daily sales"),
+        new(ReportKinds.Monthly, "Monthly sales"),
+        new(ReportKinds.Items, "Items"),
+        new(ReportKinds.Categories, "Categories"),
+        new(ReportKinds.Payments, "Payment methods"),
+        new(ReportKinds.Waiters, "Waiters"),
+        new(ReportKinds.Tax, "Tax"),
+    ];
+
+    private ReportDto? _report;
+    private string _kind = ReportKinds.Daily;
+    private Guid _branchId = Guid.Empty;
+    private DateTime _from = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _to = DateTime.Today;
+    private string? _error;
+    private bool _loading;
+    private bool _busy;
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task SelectAsync(string kind)
+    {
+        _kind = kind;
+        return LoadAsync();
+    }
+
+    private Task QuickAsync(int daysBackFrom, int daysBackTo)
+    {
+        _from = DateTime.Today.AddDays(-daysBackFrom);
+        _to = DateTime.Today.AddDays(-daysBackTo);
+        return LoadAsync();
+    }
+
+    private Task ThisMonthAsync()
+    {
+        _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        _to = DateTime.Today;
+        return LoadAsync();
+    }
+
+    private Task LastMonthAsync()
+    {
+        var first = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
+        _from = first;
+        _to = first.AddMonths(1).AddDays(-1);
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            Guid? branch = _branchId == Guid.Empty ? null : _branchId;
+            _report = await Reports.GetReportAsync(_kind, branch, DateOnly.FromDateTime(_from), DateOnly.FromDateTime(_to));
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task PrintAsync()
+    {
+        _busy = true;
+
+        try
+        {
+            await Files.PrintAsync("report-print-area", _report?.Title ?? "Report");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ExcelAsync()
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Files.DownloadExcelAsync(_report);
+        }
+        catch (JSException)
+        {
+            _error = "The file could not be saved on this device.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string Money(decimal value) => value.ToString("N" + (_report?.DecimalPlaces ?? 2));
+
+    private string Show(ReportColumnDto column, ReportCellDto cell)
+    {
+        if (cell.Number is not { } number)
+        {
+            return cell.Text ?? string.Empty;
+        }
+
+        return column.Format switch
+        {
+            "money" => Money(number),
+            "count" => number.ToString("N0"),
+            "percent" => number.ToString("0.0") + "%",
+            "qty" => number.ToString("0.##"),
+            _ => number.ToString(),
+        };
+    }
+}

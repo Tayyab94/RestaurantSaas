@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<LicenseStateService>();
         services.AddScoped<ModuleState>();
         services.AddScoped<SlipPrinter>();
+        services.AddScoped<ReportFiles>();
 
         services.TryAddSingleton<AuthSessionOptions>();
         services.AddScoped<AuthSession>();
@@ -66,6 +67,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IOrderService, RemoteOrderService>();
         services.AddScoped<IPrintService, RemotePrintService>();
         services.AddScoped<IBillingService, RemoteBillingService>();
+        services.AddScoped<IReportService, RemoteReportService>();
 
         return services;
     }

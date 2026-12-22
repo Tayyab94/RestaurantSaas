@@ -88,6 +88,7 @@ public static class DependencyInjection
         services.AddScoped<IOrderService, LocalOrderService>();
         services.AddScoped<IPrintService, LocalPrintService>();
         services.AddScoped<IBillingService, LocalBillingService>();
+        services.AddScoped<IReportService, LocalReportService>();
         return services;
     }
 }

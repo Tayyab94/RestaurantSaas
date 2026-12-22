@@ -172,11 +172,13 @@ h1:focus { outline: none; }
 .tone-warning { background: #fff2d6; color: #b36b00; }
 .tone-danger  { background: #fde7e8; color: #c62b34; }
 .tone-info    { background: #e1f0fd; color: #1e6fc2; }
+.tone-secondary { background: #eceef1; color: #5b6573; }
 [data-bs-theme="dark"] .tone-primary { color: #9ad0e0; }
 [data-bs-theme="dark"] .tone-success { background: #123226; color: #5fd49a; }
 [data-bs-theme="dark"] .tone-warning { background: #3a2a0b; color: #f6bf5a; }
 [data-bs-theme="dark"] .tone-danger  { background: #3a1517; color: #f28288; }
 [data-bs-theme="dark"] .tone-info    { background: #10283f; color: #78b8f0; }
+[data-bs-theme="dark"] .tone-secondary { background: #23272d; color: #a9b2be; }
 .stat-title { font-size: .78rem; color: var(--rs-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .stat-value { font-size: 1.35rem; font-weight: 700; line-height: 1.25; margin: .1rem 0; }
 .stat-hint { font-size: .78rem; color: var(--rs-muted); }
