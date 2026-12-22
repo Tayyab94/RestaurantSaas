@@ -171,8 +171,6 @@ public sealed class NumberSequenceConfiguration : IEntityTypeConfiguration<Numbe
     public void Configure(EntityTypeBuilder<NumberSequence> builder)
     {
         builder.Property(x => x.DocumentType).HasMaxLength(50);
-        builder.Property(x => x.Prefix).HasMaxLength(20);
-        builder.Property(x => x.Suffix).HasMaxLength(20);
         builder.HasIndex(x => new { x.BranchId, x.DocumentType }).IsUnique();
     }
 }
