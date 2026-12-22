@@ -115,17 +115,6 @@ public static class SettingsEndpoints
             })
             .WithTags("Settings");
 
-        app.MapGet("/settings/number-sequences/{branchId:guid}", async (Guid branchId, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
-                TypedResults.Ok(await dispatcher.SendAsync(new GetNumberSequencesQuery(branchId), ct)))
-            .WithTags("Settings");
-
-        app.MapPut("/settings/number-sequences/{branchId:guid}", async (Guid branchId, SaveNumberSequencesRequest r, IDispatcher dispatcher, CancellationToken ct) =>
-            {
-                await dispatcher.SendAsync(new SaveNumberSequencesCommand(branchId, r.Items), ct);
-                return Results.NoContent();
-            })
-            .WithTags("Settings");
-
         app.MapGet("/settings/modules", async ([FromServices] IDispatcher dispatcher, CancellationToken ct) =>
                 TypedResults.Ok(await dispatcher.SendAsync(new GetModuleSwitchesQuery(), ct)))
             .WithTags("Settings");

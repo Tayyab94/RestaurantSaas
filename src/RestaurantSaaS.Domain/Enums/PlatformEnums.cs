@@ -83,14 +83,6 @@ public enum TaxRateAppliesTo
     All,
 }
 
-public enum NumberSequenceResetPolicy
-{
-    Never,
-    Daily,
-    Monthly,
-    Yearly,
-}
-
 public enum PaymentMethodMethodType
 {
     Cash,

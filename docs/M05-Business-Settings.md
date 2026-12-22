@@ -12,7 +12,6 @@ Status: **written, not yet built or tested.** Build first and fix compile errors
 | Tax and billing (currency, tax rates, service charge, rounding, test bill) | `/settings/tax` | Settings.View / Settings.Manage | FR-M05-02 |
 | Payment methods | `/settings/payment-methods` | Settings.View / Settings.Manage | FR-M05-03 |
 | Receipt design | `/settings/receipt` | Settings.View / Settings.Manage | FR-M05-04 |
-| Document numbers | `/settings/numbering` | Settings.View / Settings.Manage | FR-M05-05 |
 | Modules and business type | `/settings/modules` | Settings.View / Settings.Manage | FR-M05-06 |
 | Onboarding auto-tick | checklist on the dashboard | | FR-M05-07 |
 
@@ -27,7 +26,7 @@ Endpoints are under `/api/v1/settings/...` (see `SettingsEndpoints.cs`).
 | Branch details | `Branch`; opening hours in `Setting` with the branch id |
 | Service charge, rounding | `Setting`, group Billing |
 | Tax rates, payment methods, receipt templates | `TaxRate`, `PaymentMethod`, `ReceiptTemplate` |
-| Document numbers | `NumberSequence` (one row per branch and document, created when first needed) |
+| Document numbers | `NumberSequence` (the counter only: one row per branch and document, created when first needed). **No screen (removed 22 Dec 2026):** the format is fixed in code (`DocumentKinds`: ORD- 5 digits, INV- 6, PAY- 6, KOT- 4, SH- 4) and the counter never resets |
 | Module switches | `TenantFeature`; the catalog is in `Feature`, `BusinessTypeTemplate`, `TemplateFeature` |
 
 Currencies are a fixed list in code (`CurrencyCatalog`); the `Currency` table is not used yet.
@@ -50,7 +49,7 @@ Currencies are a fixed list in code (`CurrencyCatalog`); the `Currency` table is
 * "Reset to defaults" on the Modules screen applies the current business type again. The audit log keeps the old business type and old switches (`template.applied`, `modules.updated`).
 * A payment method is switched off, never deleted, and the last active one cannot be switched off.
 * One receipt template per document type (Invoice or Kitchen ticket) and language.
-* Number reset dates use the business time zone.
+* Document numbers never reset and are never handed out twice (the database keeps branch + number unique for all time). If a number is taken already, the counter skips to the next free one.
 
 ## Done when (Development Flow)
 
@@ -65,6 +64,6 @@ Currencies are a fixed list in code (`CurrencyCatalog`); the `Currency` table is
 5. Make GST "Already included in item prices": the test bill shows it as included; total 1050.
 6. Payment methods: add "JazzCash" (Wallet, reference required). Turn off all but one method; the last one cannot be turned off.
 7. Receipt design: add an Invoice template in English; the preview shows the logo, header, footer, tax lines. A second Invoice template in English is refused; Urdu is accepted.
-8. Document numbers: change the invoice prefix to `FBR-`, save. "Next number" shows `FBR-000001`. Pick another branch: it has its own rules.
+8. Document numbers: there is no screen. Make orders on two different days: the numbers continue (ORD-00004 after ORD-00003, not ORD-00001 again). Each branch has its own counter.
 9. Modules: switch off Delivery and Inventory and save. The menu hides Delivery, Inventory and Suppliers at once. Apply "Cafe": the type changes and only Inventory stays on. Switch Delivery on by hand: the screen says the switches differ from the defaults; "Reset to defaults" puts them back. The audit log shows the old and new values.
 10. A user without `Settings.Manage` can open the screens but the server refuses every save.

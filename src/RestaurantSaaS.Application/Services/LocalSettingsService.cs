@@ -79,12 +79,6 @@ internal sealed class LocalSettingsService(LocalExecutor executor) : ISettingsSe
     public async Task DeleteReceiptTemplateAsync(Guid id, CancellationToken ct = default) =>
         await executor.SendAsync(new DeleteReceiptTemplateCommand(id), ct);
 
-    public Task<IReadOnlyList<NumberSequenceDto>> GetNumberSequencesAsync(Guid branchId, CancellationToken ct = default) =>
-        executor.SendAsync(new GetNumberSequencesQuery(branchId), ct);
-
-    public async Task SaveNumberSequencesAsync(Guid branchId, SaveNumberSequencesRequest request, CancellationToken ct = default) =>
-        await executor.SendAsync(new SaveNumberSequencesCommand(branchId, request.Items), ct);
-
     public Task<IReadOnlyList<ModuleSwitchDto>> GetModuleSwitchesAsync(CancellationToken ct = default) =>
         executor.SendAsync(new GetModuleSwitchesQuery(), ct);
 

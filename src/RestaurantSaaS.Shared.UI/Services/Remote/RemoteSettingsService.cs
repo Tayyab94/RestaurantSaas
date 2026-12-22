@@ -61,12 +61,6 @@ internal sealed class RemoteSettingsService(RemoteApiClient api) : ISettingsServ
     public Task DeleteReceiptTemplateAsync(Guid id, CancellationToken ct = default) =>
         api.DeleteAsync($"api/v1/settings/receipt-templates/{id}", ct);
 
-    public async Task<IReadOnlyList<NumberSequenceDto>> GetNumberSequencesAsync(Guid branchId, CancellationToken ct = default) =>
-        await api.GetAsync<List<NumberSequenceDto>>($"api/v1/settings/number-sequences/{branchId}", ct);
-
-    public Task SaveNumberSequencesAsync(Guid branchId, SaveNumberSequencesRequest request, CancellationToken ct = default) =>
-        api.PutAsync($"api/v1/settings/number-sequences/{branchId}", request, ct);
-
     public async Task<IReadOnlyList<ModuleSwitchDto>> GetModuleSwitchesAsync(CancellationToken ct = default) =>
         await api.GetAsync<List<ModuleSwitchDto>>("api/v1/settings/modules", ct);
 

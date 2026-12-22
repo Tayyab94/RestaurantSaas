@@ -133,28 +133,6 @@ public sealed record SaveReceiptTemplateRequest(
     bool ShowTaxBreakdown,
     bool ShowTrialMark);
 
-// ----- Document numbers (FR-M05-05) -----
-
-/// <summary>DocumentType is Order, Invoice, Payment, Ticket or Shift. ResetPolicy is Never, Daily, Monthly or Yearly.</summary>
-public sealed record NumberSequenceDto(
-    string DocumentType,
-    string Label,
-    string Prefix,
-    string? Suffix,
-    int Padding,
-    string ResetPolicy,
-    long CurrentValue,
-    string NextNumber);
-
-public sealed record NumberSequenceInputDto(
-    string DocumentType,
-    string Prefix,
-    string? Suffix,
-    int Padding,
-    string ResetPolicy);
-
-public sealed record SaveNumberSequencesRequest(IReadOnlyList<NumberSequenceInputDto> Items);
-
 // ----- Module switches and business-type templates (FR-M05-06) -----
 
 public sealed record ModuleSwitchDto(string Key, string Name, string Description, bool IsEnabled);

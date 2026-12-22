@@ -44,11 +44,6 @@ public interface ISettingsService
 
     Task DeleteReceiptTemplateAsync(Guid id, CancellationToken ct = default);
 
-    // Document numbers (FR-M05-05)
-    Task<IReadOnlyList<NumberSequenceDto>> GetNumberSequencesAsync(Guid branchId, CancellationToken ct = default);
-
-    Task SaveNumberSequencesAsync(Guid branchId, SaveNumberSequencesRequest request, CancellationToken ct = default);
-
     // Module switches and business-type templates (FR-M05-06)
 
     /// <summary>The switches of the signed-in business (any signed-in user may read them, so the menu can hide modules).</summary>
