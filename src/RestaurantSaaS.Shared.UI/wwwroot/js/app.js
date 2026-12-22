@@ -222,3 +222,41 @@ window.rsPrint = (function () {
     }
   };
 })();
+
+// M12 reports: print the rendered report in a clean page ("Save as PDF" in the print dialog gives the PDF),
+// and save a file the app has built (the Excel file).
+window.rsReport = {
+  print: function (elementId, title) {
+    var source = document.getElementById(elementId);
+    if (!source) { return; }
+    var frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;';
+    document.body.appendChild(frame);
+    var page = frame.contentWindow.document;
+    page.open();
+    page.write('<!doctype html><html><head><meta charset="utf-8"><title></title><style>' +
+      '@page{margin:12mm}body{font-family:Segoe UI,Arial,sans-serif;font-size:12px;color:#000}' +
+      'h1,h2,h3{margin:0 0 4px}.text-end{text-align:right}.fw-bold,.table-total td{font-weight:bold}' +
+      'table{width:100%;border-collapse:collapse;margin-top:8px}th,td{padding:4px 6px;border-bottom:1px solid #999;text-align:left}' +
+      'th.text-end,td.text-end{text-align:right}.no-print{display:none}</style></head><body></body></html>');
+    page.close();
+    page.title = title || 'Report';
+    page.body.innerHTML = source.innerHTML;
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    setTimeout(function () { frame.remove(); }, 60000);
+  },
+  download: function (name, base64, mime) {
+    var text = atob(base64);
+    var bytes = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) { bytes[i] = text.charCodeAt(i); }
+    var url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  }
+};
