@@ -68,6 +68,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPrintService, RemotePrintService>();
         services.AddScoped<IBillingService, RemoteBillingService>();
         services.AddScoped<IReportService, RemoteReportService>();
+        services.AddScoped<INotificationService, RemoteNotificationService>();
+        services.AddScoped<IKitchenService, RemoteKitchenService>();
+        services.AddSingleton(new RemoteLiveOptions(serverBaseAddress));
+        services.AddScoped<ILiveConnection, RemoteLiveConnection>();
 
         return services;
     }

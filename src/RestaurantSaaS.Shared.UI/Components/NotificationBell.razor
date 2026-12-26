@@ -1,0 +1,309 @@
+@implements IAsyncDisposable
+@inject INotificationService Notifications
+@inject ILiveConnection Live
+@inject AuthSession Session
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<span class="live-state @(Online ? "is-online" : "is-offline")" title="@StateText" role="status">
+    <i class="bi @(Online ? "bi-wifi" : "bi-wifi-off")"></i>
+    @if (!Online)
+    {
+        <span class="small ms-1">@StateText</span>
+    }
+</span>
+
+<div class="position-relative">
+    <button type="button" class="btn btn-icon position-relative" aria-label="Notifications (@_unread.Count unread)" aria-expanded="@_open" @onclick="Toggle">
+        <i class="bi bi-bell"></i>
+        @if (_unread.Count > 0)
+        {
+            <span class="notif-count">@(_unread.Count > 9 ? "9+" : _unread.Count.ToString())</span>
+        }
+    </button>
+
+    @if (_open)
+    {
+        <div class="notif-panel card shadow">
+            <div class="card-header gap-2">
+                <strong class="me-auto">Notifications</strong>
+                <button type="button" class="btn btn-sm btn-icon" title="@(_sound ? "Sound is on" : "Sound is off")" aria-label="Turn sound on or off" @onclick="ToggleSoundAsync">
+                    <i class="bi @(_sound ? "bi-volume-up" : "bi-volume-mute")"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_unread.Count == 0)" @onclick="MarkAllAsync">Mark all read</button>
+            </div>
+
+            <div class="list-group list-group-flush notif-list">
+                @if (_unread.Count == 0)
+                {
+                    <div class="list-group-item text-body-secondary small">No unread notifications.</div>
+                }
+                @foreach (var item in _unread)
+                {
+                    <button type="button" class="list-group-item list-group-item-action" @key="item.Id" @onclick="() => OpenAsync(item)">
+                        <div class="d-flex justify-content-between gap-2">
+                            <strong>@item.Title</strong>
+                            <span class="small text-body-secondary text-nowrap">@Ago(item.CreatedAtUtc)</span>
+                        </div>
+                        <div class="small">@item.Message</div>
+                    </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (_toasts.Count > 0)
+{
+    <div class="notif-toasts" aria-live="assertive">
+        @foreach (var item in _toasts)
+        {
+            <div class="notif-toast card shadow @(item.IsHigh ? "is-high" : null)" @key="item.Id">
+                <button type="button" class="notif-toast-body" @onclick="() => OpenAsync(item)">
+                    <strong>@item.Title</strong>
+                    <span>@item.Message</span>
+                </button>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="() => _toasts.Remove(item)"></button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private const int MaxToasts = 3;
+
+    // Another PC can write to the same database (two standalone desktops). Nothing pushes that to us,
+    // so the unread list is also read on a timer.
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(5);
+
+    private readonly HashSet<Guid> _seen = [];
+    private System.Threading.Timer? _timer;
+    private bool _loading;
+    private bool _checkFailed;
+
+    private readonly List<NotificationDto> _unread = [];
+    private readonly List<NotificationDto> _toasts = [];
+    private bool _open;
+    private bool _sound = true;
+    private bool _disposed;
+
+    private bool Online => Live.State == LiveState.Online && !_checkFailed;
+
+    private string StateText => _checkFailed ? "Offline" : Live.State switch
+    {
+        LiveState.Online => "Online",
+        LiveState.Connecting => "Connecting",
+        LiveState.Reconnecting => "Reconnecting",
+        _ => "Offline",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The platform SuperAdmin has no business and receives nothing.
+        if (!firstRender || Session.User is not { TenantId: { } tenantId } user)
+        {
+            return;
+        }
+
+        Live.Received += OnReceived;
+        Live.StateChanged += OnStateChanged;
+
+        _sound = await JS.InvokeAsync<bool>("rsLive.init");
+        await Live.StartAsync(tenantId, user.Id);
+        await ReloadAsync();
+        StateHasChanged();
+
+        if (!_disposed)
+        {
+            _timer = new System.Threading.Timer(_ => Check(), null, CheckEvery, CheckEvery);
+        }
+    }
+
+    private void Check() => _ = InvokeAsync(async () =>
+    {
+        if (!_disposed)
+        {
+            await ReloadAsync();
+            StateHasChanged();
+        }
+    });
+
+    // Reads the unread list. Anything not announced before (another PC, or missed while offline) is announced.
+    private async Task ReloadAsync()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        _loading = true;
+
+        try
+        {
+            var rows = await Notifications.GetUnreadAsync();
+            var missed = rows.Where(n => _seen.Add(n.Id)).ToList();
+
+            _checkFailed = false;
+            _unread.Clear();
+            _unread.AddRange(rows);
+
+            // Read on another screen of the same user: the popup goes away here too.
+            _toasts.RemoveAll(t => rows.All(n => n.Id != t.Id));
+
+            foreach (var item in missed.Take(MaxToasts).Reverse())
+            {
+                ShowToast(item);
+            }
+
+            if (missed.Count > 0)
+            {
+                await BeepAsync(missed.Any(n => n.IsHigh));
+            }
+        }
+        catch (Exception)
+        {
+            // Database or server not reachable: show Offline and try again on the next tick.
+            _checkFailed = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnReceived(NotificationDto item) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed || !_seen.Add(item.Id))
+        {
+            return;
+        }
+
+        _unread.Insert(0, item);
+        ShowToast(item);
+        StateHasChanged();
+        await BeepAsync(item.IsHigh);
+    });
+
+    private void OnStateChanged() => _ = InvokeAsync(async () =>
+    {
+        if (!_disposed && Live.State == LiveState.Online)
+        {
+            await ReloadAsync();
+        }
+
+        StateHasChanged();
+    });
+
+    // "Ready to serve" stays until someone taps it; other messages close by themselves.
+    private void ShowToast(NotificationDto item)
+    {
+        _toasts.RemoveAll(t => t.Id == item.Id);
+        _toasts.Insert(0, item);
+
+        if (_toasts.Count > MaxToasts)
+        {
+            _toasts.RemoveAt(_toasts.Count - 1);
+        }
+
+        if (!item.IsHigh)
+        {
+            _ = HideLaterAsync(item);
+        }
+    }
+
+    private async Task HideLaterAsync(NotificationDto item)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(10));
+
+        if (!_disposed)
+        {
+            await InvokeAsync(() =>
+            {
+                _toasts.Remove(item);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async Task BeepAsync(bool high)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("rsLive.beep", high);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or TaskCanceledException)
+        {
+            // The browser is not reachable at this moment; the message is still in the list.
+        }
+    }
+
+    private async Task Toggle()
+    {
+        _open = !_open;
+
+        if (_open)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task ToggleSoundAsync()
+    {
+        _sound = !_sound;
+        await JS.InvokeVoidAsync("rsLive.set", _sound);
+    }
+
+    private async Task OpenAsync(NotificationDto item)
+    {
+        _toasts.RemoveAll(t => t.Id == item.Id);
+        _open = false;
+
+        try
+        {
+            await Notifications.MarkReadAsync(item.Id);
+            _unread.RemoveAll(n => n.Id == item.Id);
+        }
+        catch (ServiceException)
+        {
+            // It stays unread and can be opened again.
+        }
+
+        if (item.Type == "NewOrder" && Session.Has(Permissions.KitchenUpdate))
+        {
+            Navigation.NavigateTo("kitchen");
+        }
+        else if (item.OrderId is { } orderId && Session.Has(Permissions.OrderView))
+        {
+            Navigation.NavigateTo($"orders/{orderId}");
+        }
+    }
+
+    private async Task MarkAllAsync()
+    {
+        try
+        {
+            await Notifications.MarkAllReadAsync();
+            _unread.Clear();
+            _toasts.Clear();
+        }
+        catch (ServiceException)
+        {
+            // Nothing changes; the user can try again.
+        }
+    }
+
+    private static string Ago(DateTime createdAtUtc)
+    {
+        var minutes = (int)(DateTime.UtcNow - createdAtUtc).TotalMinutes;
+        return minutes < 1 ? "now" : minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _timer?.Dispose();
+        Live.Received -= OnReceived;
+        Live.StateChanged -= OnStateChanged;
+        await Live.StopAsync();
+    }
+}

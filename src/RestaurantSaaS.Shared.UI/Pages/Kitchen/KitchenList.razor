@@ -1,0 +1,166 @@
+@page "/kitchen"
+@attribute [Authorize(Policy = Permissions.KitchenUpdate)]
+@implements IDisposable
+@inject IKitchenService Kitchen
+@inject ILiveConnection Live
+@inject AuthSession Session
+@inject IJSRuntime JS
+
+<PageTitle>Kitchen | RestoPOS</PageTitle>
+
+<PageHeader Title="Kitchen" Subtitle="Tickets waiting to be cooked, oldest first">
+    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="EnableSoundAsync">
+        <i class="bi bi-volume-up"></i> Test sound
+    </button>
+    @if (Branches.Count > 1)
+    {
+        <select class="form-select form-select-sm w-auto" aria-label="Branch" @bind="_branchId" @bind:after="LoadAsync">
+            @foreach (var branch in Branches)
+            {
+                <option value="@branch.Id">@branch.Name</option>
+            }
+        </select>
+    }
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_tickets is null)
+{
+    <div class="text-body-secondary">Loading...</div>
+}
+else if (_tickets.Count == 0)
+{
+    <EmptyState Icon="bi-fire" Title="Nothing to cook" Message="New tickets appear here when a waiter sends an order." />
+}
+else
+{
+    <div class="kitchen-grid">
+        @foreach (var ticket in _tickets)
+        {
+            <div class="card kitchen-ticket" @key="ticket.Id">
+                <div class="card-header justify-content-between">
+                    <strong>@(ticket.TableName is null ? ticket.OrderType : "Table " + ticket.TableName)</strong>
+                    <span>@ticket.AgeMinutes min</span>
+                </div>
+                <div class="card-body">
+                    <div class="small text-body-secondary mb-2">@ticket.OrderNumber, @ticket.TicketNumber, @ticket.WaiterName</div>
+                    @foreach (var line in ticket.Lines)
+                    {
+                        <div class="kitchen-line">
+                            <strong>@line.Quantity.ToString("0.###") x @line.ItemName</strong>
+                            @if (line.VariantName is not null)
+                            {
+                                <span> (@line.VariantName)</span>
+                            }
+                            @if (line.Modifiers is not null)
+                            {
+                                <div class="small ms-3">@line.Modifiers</div>
+                            }
+                            @if (line.Notes is not null)
+                            {
+                                <div class="small ms-3 fw-bold">Note: @line.Notes</div>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="card-footer">
+                    <button type="button" class="btn btn-success w-100 kitchen-ready" disabled="@(_busy == ticket.Id)" @onclick="() => ReadyAsync(ticket.Id)">Ready</button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<KitchenTicketDto>? _tickets;
+    private Guid _branchId;
+    private Guid _busy;
+    private string? _error;
+    private System.Threading.Timer? _timer;
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _branchId = (Branches.FirstOrDefault(b => b.IsDefault) ?? Branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        Live.Received += OnReceived;
+        await LoadAsync();
+
+        // Also refreshes without an alert: cancelled items, another kitchen screen, ticket ages.
+        _timer = new System.Threading.Timer(_ => Refresh(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private void OnReceived(NotificationDto item)
+    {
+        if (item.Type == "NewOrder")
+        {
+            Refresh();
+        }
+    }
+
+    private void Refresh() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        if (_branchId == Guid.Empty)
+        {
+            _tickets = [];
+            return;
+        }
+
+        try
+        {
+            _tickets = await Kitchen.GetOpenTicketsAsync(_branchId);
+            _error = null;
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+            _tickets ??= [];
+        }
+        catch (Exception)
+        {
+            _error = "Cannot reach the database or server. Trying again.";
+            _tickets ??= [];
+        }
+    }
+
+    private async Task ReadyAsync(Guid ticketId)
+    {
+        _busy = ticketId;
+
+        try
+        {
+            await Kitchen.MarkReadyAsync(ticketId);
+            await LoadAsync();
+        }
+        catch (ServiceException ex)
+        {
+            await LoadAsync();
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = Guid.Empty;
+        }
+    }
+
+    private async Task EnableSoundAsync()
+    {
+        await JS.InvokeVoidAsync("rsLive.set", true);
+    }
+
+    public void Dispose()
+    {
+        Live.Received -= OnReceived;
+        _timer?.Dispose();
+    }
+}

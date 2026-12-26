@@ -30,6 +30,7 @@ public static class ApiEndpoints
         secured.MapPrintEndpoints();
         secured.MapBillingEndpoints();
         secured.MapReportEndpoints();
+        secured.MapNotificationEndpoints();
 
         return app;
     }

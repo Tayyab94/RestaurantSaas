@@ -13,6 +13,7 @@
   <ItemGroup>
     <!-- Restores Bootstrap and Bootstrap Icons (libman.json) into wwwroot/lib at build time. -->
     <PackageReference Include="Microsoft.Web.LibraryManager.Build" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\RestaurantSaaS.Contracts\RestaurantSaaS.Contracts.csproj" />

@@ -36,6 +36,8 @@ public static class Permissions
     public const string OrderVoid = "Order.Void";
     public const string DiscountApply = "Discount.Apply";
 
+    public const string KitchenUpdate = "Kitchen.Update";
+
     public const string PaymentTake = "Payment.Take";
     public const string InvoiceView = "Invoice.View";
 
@@ -74,6 +76,7 @@ public const string LicenseGenerate = "License.Generate";
         new(OrderCreate, "Orders", "Take orders"),
         new(OrderVoid, "Orders", "Void or cancel orders and items"),
         new(DiscountApply, "Orders", "Give discounts"),
+        new(KitchenUpdate, "Kitchen", "See kitchen tickets and mark them ready"),
         new(PaymentTake, "Billing", "Bill and take payments"),
         new(InvoiceView, "Billing", "View and reprint invoices"),
         new(ReportView, "Reports", "View reports"),
