@@ -325,3 +325,18 @@ h1:focus { outline: none; }
 .qty-btn { min-width: 44px; min-height: 44px; }
 .order-totals .row-total { font-size: 1.25rem; font-weight: 700; }
 .cat-pills { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; padding-bottom: .25rem; }
+
+/* M13 Live notifications and the kitchen list */
+.live-state { display: inline-flex; align-items: center; color: var(--rs-muted); }
+.live-state.is-offline { color: #e5484d; }
+.notif-count { position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font-size: .7rem; line-height: 18px; }
+.notif-panel { position: absolute; right: 0; top: 46px; width: min(360px, 90vw); z-index: 1050; }
+.notif-list { max-height: 60vh; overflow-y: auto; }
+.notif-toasts { position: fixed; right: 1rem; bottom: 1rem; width: min(360px, calc(100vw - 2rem)); display: flex; flex-direction: column; gap: .5rem; z-index: 1080; }
+.notif-toast { flex-direction: row; align-items: center; gap: .5rem; padding: .75rem; border-left: 5px solid var(--rs-brand); }
+.notif-toast.is-high { border-left-color: #2f9e44; }
+.notif-toast-body { flex: 1; display: flex; flex-direction: column; text-align: left; background: none; border: 0; padding: 0; color: inherit; min-height: 48px; }
+.kitchen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
+.kitchen-ticket { font-size: 1.375rem; }
+.kitchen-line { padding: .35rem 0; }
+.kitchen-ready { min-height: 56px; font-size: 1.25rem; }

@@ -138,6 +138,7 @@ Passwords and PINs only as PBKDF2 hashes (`IPasswordHasher`). Every sign-in fail
 | `docs/M10-Printing.md` | How printing works, slips, printers, manual checks |
 | `docs/M11-Billing.md` | How billing and payments work, split rules, assumptions, and manual checks |
 | `docs/M12-Reports.md` | How reports and the dashboard work, what counts as a sale, assumptions, and manual checks |
+| `docs/M13-Live-Notifications.md` | Live alerts, who receives them, the kitchen list, manual checks |
 | `docs/License-Testing.md` | How to test and reset license states in development |
 | UI/UX Specification, Test Plan, Deployment Guide, Project Plan | As named |
 
@@ -228,9 +229,15 @@ Read `docs/M12-Reports.md` before touching reports or the dashboard. **No schema
 - **Rules:** full invoice total counts, even if part paid; equal-split invoices have no item lines (shown as one row); waiter-wise uses `Order.WaiterId`; every report carries a check (report total against the invoices). Sales figures on the dashboard need `Report.View` (server side). Pending deliveries, cash in drawer and low stock show N/A until M18, M15, M26.
 - **Excel:** `ReportWorkbook` writes the `.xlsx` itself (no package; text is never a formula). Print uses `rsReport.print` (print dialog, "Save as PDF"). Saving the file in the MAUI desktop app is not checked yet.
 
+## 12h. Live Notifications (M13) in short
+
+Read `docs/M13-Live-Notifications.md`. No migration. To alert someone, use `NotificationPublisher` before the save and call `Flush()` after it; do not call the hub from a handler. Screens listen with `ILiveConnection` and also poll every 5 seconds, because two standalone desktops can share one database. Permission `Kitchen.Update`; screen `/kitchen` (M14 grows it into the kitchen display).
+
+**Auto sign-out on idle is off** (owner, Dec 2026; `AuthSessionOptions.IdleTimeoutMinutes = 0`). This differs from the "auto logout on idle" part of SRS AUT-03. Do not turn it on again without asking.
+
 ## 13. Where we are
 
-Modules M00 to M12 are written (M12 is not compiled or run yet). The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M13 are written (M13 is not compiled or run yet). The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
@@ -243,6 +250,8 @@ Modules M00 to M12 are written (M12 is not compiled or run yet). The owner build
 - **License fix (18 Dec 2026):** after restart the app showed "The license was changed". Cause: dates read back from the database have `Kind = Unspecified`, so `ToString("O")` lost the "Z" and the record hash did not match. `LicenseChecker` now accepts both kinds and stores dates as UTC to whole microseconds (`Stable`). The clock mark accepts any known fingerprint. Deactivate now also soft-deletes `LicenseRecords` and `LicenseClockMarks`. **Rule: never hash or sign a `DateTime` read from the database without fixing its Kind and precision first.**
 - **Rule (owner, 18 Dec 2026): the database keeps only what the business needs.** `LicenseCheckLog` is no longer written (nobody read it); a bad license check goes to the application log (`ILogger`). The table and the entity still exist and stay empty; remove them with the next migration clean-up. Do not add a log table that no screen or report reads.
 - **M11 Billing and Payments:** written on 19 Dec 2026 (bill screen, split by items or equal parts, multi-method payment with change, part payment, receipt with invoice number and payments, invoice list with reprint, new permissions `Payment.Take` and `Invoice.View`). **Built, manual checks done and pushed by the owner (21 Dec 2026); no migration.** Existing businesses must give the two new permissions to Manager and Cashier in Roles. Assumptions and manual checks are in `docs/M11-Billing.md`.
-- **M12 Basic Reports and Dashboard:** written on 21 Dec 2026 (reports: daily, monthly, items, categories, payment methods, waiters, tax; date and branch filter; print/PDF and Excel; a check line on every report against the invoices; dashboard with real numbers, N/A for deliveries, cash in drawer and low stock). **Not compiled or run yet; no migration; no new package.** The done-when (report totals equal the sum of invoices) is only confirmed after the manual checks in `docs/M12-Reports.md`. Excel saving in the desktop app is not checked.
+- **M12 Basic Reports and Dashboard:** written on 21 Dec 2026 (reports: daily, monthly, items, categories, payment methods, waiters, tax; date and branch filter; print/PDF and Excel; a check line on every report against the invoices; dashboard with real numbers, N/A for deliveries, cash in drawer and low stock). **Built, manual checks done and pushed by the owner (Dec 2026); the numbering migration is done for both databases.** No new package. The done-when (report totals equal the sum of invoices) is only confirmed after the manual checks in `docs/M12-Reports.md`. Excel saving in the desktop app is not checked.
 - **Bug fixed (21-22 Dec 2026): duplicate order number, and the Numbering screen is removed.** Orders, invoices, payments and tickets have a unique index on (BranchId, Number) for all time, but the default reset rule was Daily (orders, tickets) or Yearly (invoices, payments), so the first order of a new day got ORD-00001 again and the save failed with `IX_Orders_BranchId_OrderNumber`. Owner decision (22 Dec 2026): no reset rule and no Numbering screen at all. The format is fixed in code (`DocumentKinds`), the counter never resets, and `NumberSequenceService.NextAsync` skips any number that already exists (deleted rows included). **Schema change:** `NumberSequence` keeps only `DocumentType` and `CurrentValue` (columns `Prefix`, `Suffix`, `Padding`, `ResetPolicy`, `LastResetOn` are gone) and the enum `NumberSequenceResetPolicy` is gone. It needs a migration for both databases (or recreate `Initial` while no client is live). FR-M05-05 is withdrawn: update the FRS and the Database Schema document.
-- **Next module:** the Development Flow decides (Phase 1 gate after M12). Credit sales (Udhaar) wait for M21, tips for Phase 2, shifts for M15, delivery for M18.
+- **M13 Live Notifications:** written on 23 Dec 2026. **Not compiled or run yet; no migration; new package `Microsoft.AspNetCore.SignalR.Client`.** Manual checks are in `docs/M13-Live-Notifications.md`.
+- **Still open from Phase 1:** M10 on a real thermal printer; no Urdu resource files in the repository.
+- **Next module:** M14 Kitchen Display (Development Flow). Credit sales (Udhaar) wait for M21, tips for Phase 2, shifts for M15, delivery for M18.

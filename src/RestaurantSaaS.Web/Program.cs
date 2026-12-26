@@ -85,6 +85,8 @@ try
     builder.Services.AddHostedService<DatabaseInitializerService>();
     builder.Services.AddHostedService<LicenseMaintenanceService>();   // ADD
     builder.Services.AddSignalR();
+    builder.Services.AddHostedService<LiveHubForwarder>();
+    builder.Services.AddHostedService<NotificationCleanupService>();
     builder.Services.AddProblemDetails();
     builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
     builder.Services.AddOpenApi();

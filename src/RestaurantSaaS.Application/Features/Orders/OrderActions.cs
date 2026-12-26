@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RestaurantSaaS.Application.Abstractions;
 using RestaurantSaaS.Application.Common.Exceptions;
 using RestaurantSaaS.Application.Features.Audit;
+using RestaurantSaaS.Application.Features.Notifications;
 using RestaurantSaaS.Application.Features.Settings;
 using RestaurantSaaS.Application.Features.Tables;
 using RestaurantSaaS.Application.Messaging;
@@ -90,7 +91,8 @@ internal sealed class SendToKitchenHandler(
     ICurrentUser current,
     IClock clock,
     NumberSequenceService numbers,
-    AuditTrail audit) : IRequestHandler<SendToKitchenCommand, SendToKitchenResultDto>
+    AuditTrail audit,
+    NotificationPublisher notifications) : IRequestHandler<SendToKitchenCommand, SendToKitchenResultDto>
 {
     public async Task<SendToKitchenResultDto> HandleAsync(SendToKitchenCommand request, CancellationToken ct)
     {
@@ -187,10 +189,14 @@ internal sealed class SendToKitchenHandler(
             newValues: new { order.OrderNumber, ticket.TicketNumber, Items = fresh.Count },
             branchId: order.BranchId);
 
+        await notifications.NewOrderAsync(order, ticket.TableName, fresh.Count, userId, ct);
+
         if (await OrderLoader.TrySaveAsync(db, ct) is not null)
         {
             throw OrderRules.Changed();
         }
+
+        notifications.Flush();
 
         return new SendToKitchenResultDto(await OrderReader.ReadAsync(db, order.Id, ct), [ticket.TicketNumber], fresh.Count);
     }

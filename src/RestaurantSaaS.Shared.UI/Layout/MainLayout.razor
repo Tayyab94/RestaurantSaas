@@ -52,10 +52,7 @@ else
                     <i class="bi @(_dark ? "bi-sun" : "bi-moon-stars")"></i>
                 </button>
 
-                <button type="button" class="btn btn-icon position-relative" aria-label="Notifications">
-                    <i class="bi bi-bell"></i>
-                    <span class="notif-dot"></span>
-                </button>
+                <NotificationBell @key="Session.User?.Id" />
 
                 <div class="dropdown">
                     <button class="btn user-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">

@@ -21,8 +21,13 @@ public sealed record DesktopSettings(AppMode Mode, string ServerUrl, string Data
     //    "Server=(localdb)\\mssqllocaldb;Database=RestoPOS_Desktop;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
 
 
-    public const string DefaultConnection =
-        "Server=TAYYAB;Database=RestaurantSaaS;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+    public const string DefaultConnection = "Server=TAYYAB;Database=RestaurantSaaS;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+
+
+    //192.168.1.2,1433;
+
+    //public const string DefaultConnection = "Server=192.168.1.2,1433;Initial Catalog=ShopPOSDB;User Id=sa;Password=123;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+
 
     //public const string DefaultConnection = "Data Source = (LocalDB)\\MSSQLLocalDB;AttachDbFilename=|DataDirectory|\\RestaurantSaaS.mdf;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
 

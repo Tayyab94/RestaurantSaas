@@ -8,6 +8,9 @@ public sealed class AuthSessionOptions
 {
     public bool RestoreSession { get; set; } = true;
 
-    /// <summary>Sign out after this many minutes without any mouse, keyboard or touch activity. 0 turns it off.</summary>
-    public int IdleTimeoutMinutes { get; set; } = 30;
+    /// <summary>
+    /// Sign out after this many minutes without any mouse, keyboard or touch activity. 0 turns it off.
+    /// Off by the owner's decision (Dec 2026): a kitchen or waiter screen must stay signed in to receive alerts.
+    /// </summary>
+    public int IdleTimeoutMinutes { get; set; }
 }

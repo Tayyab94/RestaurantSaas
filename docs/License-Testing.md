@@ -15,14 +15,7 @@ For the developer. In a Debug desktop build the app is its own License Server (e
 
 ## Why Tampered happens (find the exact reason)
 
-The last checks are written to the table `LicenseCheckLogs`. Look at the newest row:
-
-```sql
--- SQL Server
-SELECT TOP 5 CheckedAt, Result, ReasonCode, RecordSequence FROM LicenseCheckLogs ORDER BY CheckedAt DESC;
--- PostgreSQL (quote the names)
-SELECT "CheckedAt", "Result", "ReasonCode", "RecordSequence" FROM "LicenseCheckLogs" ORDER BY "CheckedAt" DESC LIMIT 5;
-```
+A bad license check is written to the application log (the server console, or the debug output of the desktop app). The table `LicenseCheckLogs` is no longer filled. Look for the reason code in the log:
 
 | ReasonCode | Meaning | Usual dev cause |
 |---|---|---|

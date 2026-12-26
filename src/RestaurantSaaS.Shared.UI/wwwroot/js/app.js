@@ -260,3 +260,49 @@ window.rsReport = {
     setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
   }
 };
+
+// Alert sound for live notifications (no sound file). A browser plays sound only after the user touched the page.
+window.rsLive = {
+  _ctx: null,
+  _hooked: false,
+  _enabled: function () {
+    try { return localStorage.getItem('rs-sound') !== 'off'; } catch (e) { return true; }
+  },
+  _unlock: function () {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) { return null; }
+    if (!this._ctx) { this._ctx = new Ctx(); }
+    if (this._ctx.state === 'suspended') { this._ctx.resume(); }
+    return this._ctx;
+  },
+  init: function () {
+    var self = this;
+    if (!this._hooked) {
+      this._hooked = true;
+      document.addEventListener('pointerdown', function () { self._unlock(); });
+    }
+    return this._enabled();
+  },
+  set: function (on) {
+    try { localStorage.setItem('rs-sound', on ? 'on' : 'off'); } catch (e) { }
+    if (on) { this._unlock(); this.beep(false); }
+  },
+  beep: function (high) {
+    if (!this._enabled()) { return; }
+    var ctx = this._unlock();
+    if (!ctx || ctx.state !== 'running') { return; }
+    var tones = high ? [880, 1175, 880] : [660, 880];
+    tones.forEach(function (frequency, i) {
+      var start = ctx.currentTime + i * 0.22;
+      var oscillator = ctx.createOscillator();
+      var gain = ctx.createGain();
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.4, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.2);
+    });
+  }
+};
