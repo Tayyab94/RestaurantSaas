@@ -30,7 +30,7 @@ internal sealed class LicenseServerService(
     {
         if (!Enum.TryParse<LicenseType>(request.LicenseType, true, out var type) || type == LicenseType.Trial)
         {
-            throw new RequestRejectedException("invalid_type", "Choose 6 months, 12 months or lifetime. Trials are started by the app.");
+            throw new RequestRejectedException("invalid_type", "Choose 2 months, 6 months, 12 months or lifetime. Trials are started by the app.");
         }
 
         var plan = await db.Set<Plan>().FirstOrDefaultAsync(p => p.Id == request.PlanId && p.IsActive, ct)
@@ -63,7 +63,7 @@ internal sealed class LicenseServerService(
                 KeyHint = LicenseKeyFormat.Hint(key),
                 KeyChecksum = key[^4..],
                 LicenseType = type,
-                DurationMonths = type == LicenseType.Months6 ? 6 : type == LicenseType.Months12 ? 12 : null,
+                DurationMonths = LicensePolicy.MonthsOf(type),
                 PlanId = plan.Id,
                 MaxActivations = request.MaxActivations,
                 MaxDevices = request.MaxDevices,
@@ -249,10 +249,10 @@ internal sealed class LicenseServerService(
         var license = await db.Set<License>().FirstOrDefaultAsync(l => l.Id == payload.LicenseId, ct)
                       ?? throw new RequestRejectedException("license_file_invalid", "The license file is not valid, so it cannot be deactivated. Please contact support.");
 
-        //if (license.LicenseType == LicenseType.Trial)
-        //{
-        //    throw new RequestRejectedException("trial_cannot_deactivate", "A free trial cannot be deactivated. Enter a license key to continue.");
-        //}
+        if (license.LicenseType == LicenseType.Trial)
+        {
+            throw new RequestRejectedException("trial_cannot_deactivate", "A free trial cannot be deactivated. Enter a license key to continue.");
+        }
 
         var activation = await db.Set<LicenseActivation>()
             .FirstOrDefaultAsync(a => a.Id == payload.ActivationId && a.LicenseId == license.Id, ct)
@@ -262,6 +262,13 @@ internal sealed class LicenseServerService(
         if (activation.MachineFingerprintHash != LicenseHashing.Hmac(Pepper, "fp|" + payload.Fingerprint))
         {
             throw new RequestRejectedException("license_file_invalid", "The license file does not match this activation. Please contact support.");
+        }
+
+        // Upgrade or renewal: the old key cannot be activated again. Saved with or without a free activation below.
+        if (request.Reason == "key_replaced" && license.Status != LicenseStatus.Superseded)
+        {
+            license.Status = LicenseStatus.Superseded;
+            await db.SaveChangesAsync(ct);
         }
 
         // Already freed (for example the file could not be deleted last time): nothing more to do.

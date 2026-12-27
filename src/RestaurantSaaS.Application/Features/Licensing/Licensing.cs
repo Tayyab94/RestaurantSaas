@@ -79,9 +79,9 @@ internal sealed class ActivateLicenseHandler(
         return status;
     }
 
-    /// The owner changed the key. The new key is already active, so the old paid key is freed
-    /// on the License Server (it can be used on another PC). A trial needs nothing: the server
-    /// marks it as replaced. The same key again needs nothing.
+    /// The owner changed the key. The new key is already active. An old paid key that the new one covers
+    /// (same or later end) is retired for good, so it cannot be used or sold again. A shorter new key only
+    /// frees the old one. A trial needs nothing: the server marks it as replaced.
     private async Task FreeReplacedKeyAsync(string? oldContent, LicenseIssueDto issue, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(oldContent)
@@ -99,7 +99,8 @@ internal sealed class ActivateLicenseHandler(
 
         try
         {
-            await server.DeactivateAsync(new ServerDeactivateRequest(oldContent, "key_changed"), ct);
+            var covers = fresh.ExpiresAt is null || (old.ExpiresAt is not null && fresh.ExpiresAt >= old.ExpiresAt);
+            await server.DeactivateAsync(new ServerDeactivateRequest(oldContent, covers ? "key_replaced" : "key_changed"), ct);
         }
         catch (RequestRejectedException)
         {
@@ -250,10 +251,10 @@ internal sealed class DeactivateLicenseHandler(
             throw new RequestRejectedException("license_file_invalid", "The license file is not valid, so it cannot be deactivated. Please contact support.");
         }
 
-        //if (string.Equals(payload.LicenseType, nameof(LicenseType.Trial), StringComparison.OrdinalIgnoreCase))
-        //{
-        //    throw new RequestRejectedException("trial_cannot_deactivate", "A free trial cannot be deactivated. Enter a license key to continue.");
-        //}
+        if (string.Equals(payload.LicenseType, nameof(LicenseType.Trial), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new RequestRejectedException("trial_cannot_deactivate", "A free trial cannot be deactivated. Enter a license key to continue.");
+        }
 
         // The server must confirm first. If it cannot be reached, nothing changes here.
         await server.DeactivateAsync(new ServerDeactivateRequest(content, "owner"), ct);
@@ -267,11 +268,16 @@ internal sealed class DeactivateLicenseHandler(
             throw new RequestRejectedException("file_delete_failed", "The license was freed on the server, but the file license.lic could not be deleted. Delete it by hand and restart the app.");
         }
 
-        // The records of this license belong to the freed activation: remove them (soft delete), so a
-        // new key starts a clean chain and an old record can never be matched with the next file.
+        // Retire (soft delete) the records of this PC only; other PCs can share the database.
         var records = await db.Set<LicenseRecord>().IgnoreQueryFilters().Where(r => !r.IsDeleted).ToListAsync(ct);
-        db.Set<LicenseRecord>().RemoveRange(records);
-        db.Set<LicenseClockMark>().RemoveRange(await db.Set<LicenseClockMark>().IgnoreQueryFilters().Where(m => !m.IsDeleted).ToListAsync(ct));
+        var mine = records.Where(r => r.MachineFingerprintHash == payload.Fingerprint).ToList();
+        db.Set<LicenseRecord>().RemoveRange(mine);
+
+        // The clock marks protect every PC of this database, so they go only with the last one.
+        if (mine.Count == records.Count)
+        {
+            db.Set<LicenseClockMark>().RemoveRange(await db.Set<LicenseClockMark>().IgnoreQueryFilters().Where(m => !m.IsDeleted).ToListAsync(ct));
+        }
 
         if (await db.Tenants.IgnoreQueryFilters().AnyAsync(t => !t.IsDeleted, ct))
         {
@@ -293,7 +299,7 @@ internal sealed class GenerateLicenseKeysValidator : AbstractValidator<GenerateL
     public GenerateLicenseKeysValidator()
     {
         RuleFor(x => x.Request.LicenseType).Must(v => Enum.TryParse<LicenseType>(v, true, out var t) && t != LicenseType.Trial)
-            .WithMessage("Choose 6 months, 12 months or lifetime.");
+            .WithMessage("Choose 2 months, 6 months, 12 months or lifetime.");
         RuleFor(x => x.Request.Quantity).InclusiveBetween(1, 500);
         RuleFor(x => x.Request.MaxActivations).InclusiveBetween(1, 10);
         RuleFor(x => x.Request.MaxDevices).InclusiveBetween(1, 100);
@@ -303,11 +309,14 @@ internal sealed class GenerateLicenseKeysValidator : AbstractValidator<GenerateL
     }
 }
 
-internal sealed class GenerateLicenseKeysHandler(LicenseServerService server, ICurrentUser user)
+internal sealed class GenerateLicenseKeysHandler(LicenseServerService server, ICurrentUser user, KeyPasswordGuard guard)
     : IRequestHandler<GenerateLicenseKeysCommand, GeneratedLicenseKeysDto>
 {
-    public Task<GeneratedLicenseKeysDto> HandleAsync(GenerateLicenseKeysCommand request, CancellationToken ct) =>
-        server.GenerateKeysAsync(request.Request, user.UserId, ct);
+    public async Task<GeneratedLicenseKeysDto> HandleAsync(GenerateLicenseKeysCommand request, CancellationToken ct)
+    {
+        await guard.DemandAsync(user.UserId, request.Request.KeyPassword, ct);
+        return await server.GenerateKeysAsync(request.Request, user.UserId, ct);
+    }
 }
 
 [RequirePermission(Permissions.LicenseGenerate)]
@@ -417,13 +426,14 @@ internal sealed class ServerTrialHandler(LicenseOptions options, LicenseServerSe
 
 /// SuperAdmin: frees every PC of a key (lost or broken PC). The key can be activated again.
 [RequirePermission(Permissions.LicenseGenerate)]
-public sealed record ResetLicenseKeyCommand(Guid LicenseId) : IRequest<bool>;
+public sealed record ResetLicenseKeyCommand(Guid LicenseId, string? KeyPassword) : IRequest<bool>;
 
-internal sealed class ResetLicenseKeyHandler(LicenseServerService server, ICurrentUser user)
+internal sealed class ResetLicenseKeyHandler(LicenseServerService server, ICurrentUser user, KeyPasswordGuard guard)
     : IRequestHandler<ResetLicenseKeyCommand, bool>
 {
     public async Task<bool> HandleAsync(ResetLicenseKeyCommand request, CancellationToken ct)
     {
+        await guard.DemandAsync(user.UserId, request.KeyPassword, ct);
         await server.ResetKeyAsync(request.LicenseId, user.UserId, ct);
         return true;
     }

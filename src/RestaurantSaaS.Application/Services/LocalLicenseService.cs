@@ -29,6 +29,6 @@ internal sealed class LocalLicenseService(LocalExecutor executor) : ILicenseServ
     public Task<LicenseStatusDto> DeactivateAsync(CancellationToken ct = default) =>
         executor.SendAsync(new DeactivateLicenseCommand(), ct);
 
-    public async Task ResetKeyAsync(Guid licenseId, CancellationToken ct = default) =>
-        await executor.SendAsync(new ResetLicenseKeyCommand(licenseId), ct);
+    public async Task ResetKeyAsync(Guid licenseId, string? keyPassword, CancellationToken ct = default) =>
+        await executor.SendAsync(new ResetLicenseKeyCommand(licenseId, keyPassword), ct);
 }

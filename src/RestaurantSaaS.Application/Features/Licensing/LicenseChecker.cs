@@ -332,7 +332,18 @@ internal sealed class LicenseChecker(
             logger.LogWarning("License check ({Trigger}): {Result}, reason {Reason}", trigger, outcome.Result, outcome.Reason);
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            // Several PCs share the database and another one saved the clock mark first. The next check writes it.
+            foreach (var entry in ex.Entries)
+            {
+                entry.State = EntityState.Detached;
+            }
+        }
         cache.Set(outcome.Status, outcome.Result, now);
         return outcome.Status;
     }
@@ -342,10 +353,12 @@ internal sealed class LicenseChecker(
 
     private async Task<Outcome> EvaluateAsync(DateTime now, Guid? tenantId, CancellationToken ct)
     {
-        var records = await db.Set<LicenseRecord>().IgnoreQueryFilters()
-            .Where(r => !r.IsDeleted).OrderBy(r => r.Sequence).ToListAsync(ct);
+        // Several PCs can share one database. Each PC has its own license file and its own records.
+        // Retired (soft deleted) records are read too: a later record may still point to them.
+        var all = await db.Set<LicenseRecord>().IgnoreQueryFilters().OrderBy(r => r.Sequence).ToListAsync(ct);
+        var records = all.Where(r => !r.IsDeleted).ToList();
 
-        if (!ChainIsValid(records))
+        if (!ChainIsValid(records, all))
         {
             return Bad(LicenseState.Tampered, LicenseCheckResult.Tampered, "record_chain");
         }
@@ -367,7 +380,8 @@ internal sealed class LicenseChecker(
             return new Outcome(LicenseStatuses.Simple(LicenseState.Mismatch), LicenseCheckResult.FingerprintMismatch, "other_pc", payload, signatureHash);
         }
 
-        var last = records.LastOrDefault();
+        // "Older file" is judged against this PC only; another PC may have activated later.
+        var last = records.LastOrDefault(r => r.MachineFingerprintHash == payload.Fingerprint);
         if (last is not null)
         {
             if (payload.Sequence < last.Sequence)
@@ -381,7 +395,7 @@ internal sealed class LicenseChecker(
             }
         }
 
-        var clockProblem = await CheckClockAsync(now, tenantId, payload, records, ct);
+        var clockProblem = await CheckClockAsync(now, tenantId, payload, all, ct);
         if (clockProblem is not null)
         {
             return new Outcome(LicenseStatuses.Simple(clockProblem.Value),
@@ -462,7 +476,7 @@ internal sealed class LicenseChecker(
             {
                 mark.SeenAtUtc = now;
                 mark.LastBusinessRecordAt = lastActivity;
-                mark.Hmac = MarkHmac(records.LastOrDefault()?.MachineFingerprintHash ?? payload.Fingerprint, tenantId.Value, now);
+                mark.Hmac = MarkHmac(payload.Fingerprint, tenantId.Value, now);
             }
         }
 
@@ -509,27 +523,17 @@ internal sealed class LicenseChecker(
         db.Set<LicenseRecord>().Add(record);
     }
 
-    private static bool ChainIsValid(IReadOnlyList<LicenseRecord> records)
+    // Every live record must be unchanged, and the record it points to must still exist.
+    private static bool ChainIsValid(IReadOnlyList<LicenseRecord> records, IReadOnlyList<LicenseRecord> all)
     {
-        var previous = string.Empty;
-        foreach (var record in records)
-        {
-            if (record.PreviousRecordHash != previous
-                || !HashMatches(record)
-                || record.RecordHmac != LicenseHashing.Hmac(RecordKey(record.MachineFingerprintHash), record.RecordHash))
-            {
-                return false;
-            }
+        var known = all.Select(r => r.RecordHash).ToHashSet();
 
-            previous = record.RecordHash;
-        }
-
-        return true;
+        return records.All(record =>
+            (string.IsNullOrEmpty(record.PreviousRecordHash) || known.Contains(record.PreviousRecordHash))
+            && HashMatches(record)
+            && record.RecordHmac == LicenseHashing.Hmac(RecordKey(record.MachineFingerprintHash), record.RecordHash));
     }
 
-    // A date read back from the database has Kind = Unspecified, so ToString("O") loses its "Z" and the
-    // hash no longer matched: every restart showed "The license was changed". Old records were written
-    // with either kind, so both are accepted; new records always use UTC.
     private static bool HashMatches(LicenseRecord r) =>
         r.RecordHash == ComputeHash(r, DateTimeKind.Utc) || r.RecordHash == ComputeHash(r, DateTimeKind.Unspecified);
 

@@ -18,12 +18,21 @@ internal static class LicensePolicy
     {
         LicenseType.Lifetime => null,
         LicenseType.Trial => from.AddDays(days ?? TrialDays),
-        _ => from.AddMonths(months ?? (type == LicenseType.Months6 ? 6 : 12)),
+        _ => from.AddMonths(months ?? MonthsOf(type) ?? 12),
+    };
+
+    public static int? MonthsOf(LicenseType type) => type switch
+    {
+        LicenseType.Months2 => 2,
+        LicenseType.Months6 => 6,
+        LicenseType.Months12 => 12,
+        _ => null,
     };
 
     public static string TypeName(LicenseType type) => type switch
     {
         LicenseType.Trial => "Trial",
+        LicenseType.Months2 => "2 months",
         LicenseType.Months6 => "6 months",
         LicenseType.Months12 => "12 months",
         LicenseType.Lifetime => "Lifetime",
