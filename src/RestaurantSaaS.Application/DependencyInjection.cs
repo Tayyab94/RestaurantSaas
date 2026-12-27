@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<TenantProvisioner>();
         services.AddSingleton<Features.Notifications.LiveBroker>();
         services.AddScoped<Features.Notifications.NotificationPublisher>();
+        services.AddScoped<Features.Licensing.KeyPasswordGuard>();
         services.AddSingleton<LicenseStateCache>();
         services.AddScoped<LicenseServerService>();
         services.AddScoped<LicenseChecker>();

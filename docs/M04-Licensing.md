@@ -42,3 +42,26 @@ All license tables already exist. No schema change, so no new migration. Reset d
 8. Move the Windows clock back a day: ClockError. Move it forward 15 days on a trial: Expired and selling blocked.
 9. Cloud: sign up, enter a key on `/license`: Subscription is Active, tenant leaves Trial.
 10. Cloud: set a subscription `EndDate` in the past: state Grace for 7 days, then Expired.
+
+## Changes of December 2026
+
+- **Several PCs on one database:** one key with "PCs per key" = number of PCs; every PC activates it and has its
+  own `license.lic` and records. "Older file" is checked per PC. Deactivate retires only that PC's records.
+  Keep the clocks of all PCs equal: the clock check is shared.
+- **A trial cannot be deactivated.**
+- **Upgrade or renewal:** entering a new paid key that ends at the same time or later retires the old key
+  (`Superseded`). Every PC of the old key must enter the new one. A shorter new key only frees the old one.
+  Limit: "Deactivate" followed by a new key still leaves the old key usable.
+- **Password before keys:** making keys and "Free PCs" ask for the signed-in SuperAdmin's own password again.
+  Nothing to set up. Five wrong tries block the user for 15 minutes (until restart). Change the default
+  SuperAdmin password on the License Server.
+
+### Manual checks
+
+1. An empty password is refused.
+2. Wrong password refused; the SuperAdmin password makes keys; "Free PCs" behaves the same.
+3. Key with 2 PCs, two desktops on one database: activate PC A, then PC B, restart both: both are licensed.
+4. Deactivate PC B: PC A stays licensed after a restart. PC B can activate the same key again.
+5. A trial shows no Deactivate card.
+6. Change a 6 month key for a 12 month key: the old key is refused on any PC.
+7. A database that was licensed before this change starts without "Tampered".

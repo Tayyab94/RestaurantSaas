@@ -211,6 +211,7 @@ else
 
             // NEW
             _canDeactivate = setup.DeploymentMode != "Cloud"
+                && _status.LicenseType != "Trial"
                 && _status.State is not (LicenseState.NotActivated or LicenseState.NotRequired);
         }
         catch (ServiceException ex)

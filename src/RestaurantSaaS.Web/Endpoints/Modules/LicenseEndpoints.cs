@@ -58,8 +58,8 @@ public static class LicenseEndpoints
 
 
         // In MapLicenseEndpoints (secured), ADD before the "/license/plans" route:
-        app.MapPost("/license/keys/{id:guid}/reset", async (Guid id, IDispatcher dispatcher, CancellationToken ct) =>
-                TypedResults.Ok(await dispatcher.SendAsync(new ResetLicenseKeyCommand(id), ct)))
+        app.MapPost("/license/keys/{id:guid}/reset", async (Guid id, ResetLicenseKeyRequest body, IDispatcher dispatcher, CancellationToken ct) =>
+                TypedResults.Ok(await dispatcher.SendAsync(new ResetLicenseKeyCommand(id, body.KeyPassword), ct)))
             .WithTags("License");
 
         return app;

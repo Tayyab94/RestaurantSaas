@@ -28,6 +28,6 @@ internal sealed class RemoteLicenseService(RemoteApiClient api) : ILicenseServic
     public Task<LicenseStatusDto> DeactivateAsync(CancellationToken ct = default) =>
         api.PostAsync<LicenseStatusDto>("api/v1/license/deactivate", new { }, true, ct);
 
-    public async Task ResetKeyAsync(Guid licenseId, CancellationToken ct = default) =>
-        await api.PostAsync<bool>($"api/v1/license/keys/{licenseId}/reset", new { }, true, ct);
+    public async Task ResetKeyAsync(Guid licenseId, string? keyPassword, CancellationToken ct = default) =>
+        await api.PostAsync<bool>($"api/v1/license/keys/{licenseId}/reset", new ResetLicenseKeyRequest(keyPassword), true, ct);
 }

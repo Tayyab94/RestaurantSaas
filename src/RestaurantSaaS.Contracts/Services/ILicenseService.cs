@@ -17,5 +17,5 @@ public interface ILicenseService
     Task<LicenseStatusDto> DeactivateAsync(CancellationToken ct = default);
 
     /// SuperAdmin: frees every PC of a key (for example when the PC was lost).
-    Task ResetKeyAsync(Guid licenseId, CancellationToken ct = default);
+    Task ResetKeyAsync(Guid licenseId, string? keyPassword, CancellationToken ct = default);
 }

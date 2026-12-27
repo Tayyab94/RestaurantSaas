@@ -36,7 +36,9 @@ public sealed record ServerDeactivateRequest(string LicenseFile, string? Reason)
 
 public sealed record GenerateLicenseKeysRequest(
     string LicenseType, Guid PlanId, int Quantity, int MaxActivations,
-    int MaxDevices, int MaxBranches, string? Notes, decimal? SoldPrice);
+    int MaxDevices, int MaxBranches, string? Notes, decimal? SoldPrice, string? KeyPassword = null);
+
+public sealed record ResetLicenseKeyRequest(string? KeyPassword);
 
 public sealed record GeneratedLicenseKeysDto(string BatchNumber, IReadOnlyList<string> Keys);
 

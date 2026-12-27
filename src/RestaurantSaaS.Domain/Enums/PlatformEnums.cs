@@ -6,6 +6,7 @@ public enum LicenseType
     Months12=1,
     Months6=2,
     Lifetime=3,
+    Months2=4,
 }
 
 public enum SubscriptionBillingCycle
