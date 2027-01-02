@@ -29,6 +29,7 @@ public static class ApiEndpoints
         secured.MapOrderEndpoints();
         secured.MapPrintEndpoints();
         secured.MapBillingEndpoints();
+        secured.MapShiftEndpoints();
         secured.MapReportEndpoints();
         secured.MapNotificationEndpoints();
 

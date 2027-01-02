@@ -1,5 +1,6 @@
 using RestaurantSaaS.Application.Features.Billing;
 using RestaurantSaaS.Contracts.Dtos;
+using RestaurantSaaS.Contracts.Paging;
 using RestaurantSaaS.Contracts.Services;
 
 namespace RestaurantSaaS.Application.Services;
@@ -21,6 +22,6 @@ internal sealed class LocalBillingService(LocalExecutor executor) : IBillingServ
     public Task<PayInvoiceResultDto> PayAsync(PayInvoiceRequest request, CancellationToken ct = default) =>
         executor.SendAsync(new PayInvoiceCommand(request), ct);
 
-    public Task<IReadOnlyList<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, CancellationToken ct = default) =>
-        executor.SendAsync(new GetInvoiceListQuery(branchId, date, search), ct);
+    public Task<PagedResult<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, int page, int pageSize, CancellationToken ct = default) =>
+        executor.SendAsync(new GetInvoiceListQuery(branchId, date, search, page, pageSize), ct);
 }

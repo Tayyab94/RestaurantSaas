@@ -8,6 +8,7 @@ using RestaurantSaaS.Application.Features.Tables;
 using RestaurantSaaS.Application.Messaging;
 using RestaurantSaaS.Application.Security;
 using RestaurantSaaS.Contracts.Dtos;
+using RestaurantSaaS.Contracts.Paging;
 using RestaurantSaaS.Domain.Entities;
 using RestaurantSaaS.Domain.Enums;
 using RestaurantSaaS.Domain.Security;
@@ -70,7 +71,8 @@ internal sealed class SetBillingHandler(IApplicationDbContext db, TableStatusSer
 }
 
 [RequirePermission(Permissions.InvoiceView)]
-public sealed record GetInvoiceListQuery(Guid BranchId, DateOnly? Date, string? Search) : IRequest<IReadOnlyList<InvoiceListItemDto>>;
+public sealed record GetInvoiceListQuery(Guid BranchId, DateOnly? Date, string? Search, int Page, int PageSize)
+    : IRequest<PagedResult<InvoiceListItemDto>>;
 
 internal sealed class GetInvoiceListValidator : AbstractValidator<GetInvoiceListQuery>
 {
@@ -81,11 +83,13 @@ internal sealed class GetInvoiceListValidator : AbstractValidator<GetInvoiceList
 }
 
 internal sealed class GetInvoiceListHandler(IApplicationDbContext db)
-    : IRequestHandler<GetInvoiceListQuery, IReadOnlyList<InvoiceListItemDto>>
+    : IRequestHandler<GetInvoiceListQuery, PagedResult<InvoiceListItemDto>>
 {
-    private const int Limit = 100;
+    // This list allows up to 300 rows, more than the general PageRequest limit.
+    private const int DefaultPageSize = 50;
+    private const int MaxPageSize = 300;
 
-    public async Task<IReadOnlyList<InvoiceListItemDto>> HandleAsync(GetInvoiceListQuery request, CancellationToken ct)
+    public async Task<PagedResult<InvoiceListItemDto>> HandleAsync(GetInvoiceListQuery request, CancellationToken ct)
     {
         var query = db.Set<Invoice>().AsNoTracking()
             .Where(i => i.BranchId == request.BranchId && i.InvoiceType == InvoiceInvoiceType.Sale);
@@ -102,12 +106,22 @@ internal sealed class GetInvoiceListHandler(IApplicationDbContext db)
             query = query.Where(i => i.InvoiceNumber.Contains(search) || (i.Order != null && i.Order.OrderNumber.Contains(search)));
         }
 
-        return await query
+        var size = request.PageSize < 1 ? DefaultPageSize : Math.Min(request.PageSize, MaxPageSize);
+        var total = await query.CountAsync(ct);
+
+        // A page past the end (the list became shorter) shows the last page.
+        var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)size));
+        var page = Math.Clamp(request.Page, 1, lastPage);
+
+        var items = await query
             .OrderByDescending(i => i.IssuedAt).ThenByDescending(i => i.InvoiceNumber)
-            .Take(Limit)
+            .Skip((page - 1) * size)
+            .Take(size)
             .Select(i => new InvoiceListItemDto(
                 i.Id, i.InvoiceNumber, i.OrderId, i.Order == null ? null : i.Order.OrderNumber, i.Status.ToString(), i.SplitLabel,
                 i.TotalAmount, i.PaidAmount, i.CurrencyCode, i.IssuedAt, i.PrintCount))
             .ToListAsync(ct);
+
+        return new PagedResult<InvoiceListItemDto>(items, page, size, total);
     }
 }

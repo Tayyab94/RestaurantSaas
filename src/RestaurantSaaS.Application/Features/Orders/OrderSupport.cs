@@ -58,6 +58,17 @@ internal static class OrderRules
         {
         }
 
+        // M15: the business day ends at the cut-off hour, not at midnight.
+        var cutoffText = await db.Set<Setting>().AsNoTracking()
+            .Where(s => s.TenantId == tenantId && s.BranchId == null && s.Key == SettingKeys.DayCutoffHour)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct);
+
+        if (int.TryParse(cutoffText, out var cutoff) && cutoff is > 0 and < 12)
+        {
+            value = value.AddHours(-cutoff);
+        }
+
         return DateOnly.FromDateTime(value);
     }
 

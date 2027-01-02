@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RestaurantSaaS.Application.Abstractions;
 using RestaurantSaaS.Application.Common.Exceptions;
 using RestaurantSaaS.Application.Features.Audit;
+using RestaurantSaaS.Application.Features.Cash;
 using RestaurantSaaS.Application.Features.Orders;
 using RestaurantSaaS.Application.Features.Settings;
 using RestaurantSaaS.Application.Features.Tables;
@@ -119,6 +120,16 @@ internal sealed class PayInvoiceHandler(
             }
         }
 
+        // M15: with shifts on, money goes into the cashier's open shift. Without one it opens here with 0 cash.
+        Shift? shift = null;
+
+        if (await CashRules.UsesShiftsAsync(db, order.TenantId, ct))
+        {
+            shift = await CashRules.OpenShiftOfAsync(db, order.BranchId, userId, ct)
+                ?? await CashRules.AddShiftAsync(
+                    db, numbers, audit, order.TenantId, order.BranchId, userId, now, 0m, null, "Opened by the first payment", ct);
+        }
+
         var due = invoice.BalanceAmount;
         var nonCash = request.Lines.Where(l => methods[l.PaymentMethodId].MethodType != PaymentMethodMethodType.Cash).Sum(l => l.Amount);
 
@@ -172,12 +183,27 @@ internal sealed class PayInvoiceHandler(
                 Status = PaymentStatus.Completed,
                 PaidAt = now,
                 ReceivedBy = userId,
+                ShiftId = shift?.Id,
             });
         }
 
         foreach (var row in rows)
         {
             db.Set<Payment>().Add(row);
+        }
+
+        var cashTaken = rows.Where(r => methods[r.PaymentMethodId].MethodType == PaymentMethodMethodType.Cash).Sum(r => r.Amount);
+
+        if (shift is not null)
+        {
+            // Changing the shift row makes a shift close at the same moment fail and retry.
+            shift.TotalSales += applied;
+            shift.ExpectedCash += cashTaken;
+
+            if (cashTaken > 0m)
+            {
+                CashRules.LogDrawer(db, shift, userId, now, CashDrawerReason.Sale);
+            }
         }
 
         invoice.PaidAmount += applied;

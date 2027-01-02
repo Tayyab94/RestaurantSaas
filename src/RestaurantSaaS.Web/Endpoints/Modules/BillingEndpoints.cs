@@ -30,8 +30,8 @@ public static class BillingEndpoints
         group.MapPost("/pay", async (PayInvoiceRequest r, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
             TypedResults.Ok(await dispatcher.SendAsync(new PayInvoiceCommand(r), ct)));
 
-        group.MapGet("/invoices", async (Guid branchId, DateOnly? date, string? search, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
-            TypedResults.Ok(await dispatcher.SendAsync(new GetInvoiceListQuery(branchId, date, search), ct)));
+        group.MapGet("/invoices", async (Guid branchId, DateOnly? date, string? search, int? page, int? pageSize, [FromServices] IDispatcher dispatcher, CancellationToken ct) =>
+            TypedResults.Ok(await dispatcher.SendAsync(new GetInvoiceListQuery(branchId, date, search, page ?? 1, pageSize ?? 50), ct)));
 
         return app;
     }

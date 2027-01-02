@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using RestaurantSaaS.Application.Abstractions;
 using RestaurantSaaS.Application.Common.Exceptions;
+using RestaurantSaaS.Application.Features.Cash;
 using RestaurantSaaS.Application.Features.Audit;
 using RestaurantSaaS.Application.Features.Settings;
 using RestaurantSaaS.Application.Features.Tables;
@@ -161,6 +162,11 @@ internal sealed class SaveOrderHandler(
             }
 
             var businessDate = await OrderRules.BusinessDateAsync(db, tenantId, now, ct);
+
+            if (await CashRules.IsDayClosedAsync(db, request.BranchId, businessDate, ct))
+            {
+                throw CashRules.DayClosed();
+            }
 
             order = new Order
             {

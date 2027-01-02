@@ -41,6 +41,10 @@ public static class Permissions
     public const string PaymentTake = "Payment.Take";
     public const string InvoiceView = "Invoice.View";
 
+    public const string ShiftManage = "Shift.Manage";
+    public const string DayClose = "Day.Close";
+    public const string DayReopen = "Day.Reopen";
+
     public const string ReportView = "Report.View";
 
     public const string LicenseView = "License.View";
@@ -79,6 +83,9 @@ public const string LicenseGenerate = "License.Generate";
         new(KitchenUpdate, "Kitchen", "See kitchen tickets and mark them ready"),
         new(PaymentTake, "Billing", "Bill and take payments"),
         new(InvoiceView, "Billing", "View and reprint invoices"),
+        new(ShiftManage, "Cash", "Open and close own shift, cash in and out"),
+        new(DayClose, "Cash", "Close the day and close other cashiers' shifts"),
+        new(DayReopen, "Cash", "Reopen a closed day"),
         new(ReportView, "Reports", "View reports"),
         new(LicenseView, "License", "View the license"),
         new(LicenseActivate, "License", "Activate or renew the license"),

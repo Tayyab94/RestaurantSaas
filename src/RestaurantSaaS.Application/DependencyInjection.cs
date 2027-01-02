@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<IReportService, LocalReportService>();
         services.AddScoped<INotificationService, LocalNotificationService>();
         services.AddScoped<IKitchenService, LocalKitchenService>();
+        services.AddScoped<IShiftService, LocalShiftService>();
         services.AddScoped<ILiveConnection, LocalLiveConnection>();
         return services;
     }

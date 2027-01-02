@@ -24,6 +24,7 @@ public static class SystemRoles
             Permissions.OrderCreate, Permissions.OrderVoid, Permissions.DiscountApply,
             Permissions.ReportView, Permissions.CustomerView, Permissions.CustomerManage,
             Permissions.PaymentTake, Permissions.InvoiceView, Permissions.KitchenUpdate,
+            Permissions.ShiftManage, Permissions.DayClose,
         ]),
 
         new(Cashier, "Takes payments and bills",
@@ -31,7 +32,7 @@ public static class SystemRoles
             Permissions.DashboardView, Permissions.MenuView, Permissions.TableView,
             Permissions.OrderView, Permissions.OrderCreate,
             Permissions.CustomerView, Permissions.CustomerManage,
-            Permissions.PaymentTake, Permissions.InvoiceView,
+            Permissions.PaymentTake, Permissions.InvoiceView, Permissions.ShiftManage,
         ]),
 
         new(Waiter, "Takes orders at the table",
