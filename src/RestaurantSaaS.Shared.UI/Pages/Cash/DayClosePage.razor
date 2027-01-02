@@ -1,0 +1,187 @@
+@page "/day-close"
+@attribute [Authorize(Policy = Permissions.DayClose)]
+@inject IShiftService Shifts
+@inject ReportFiles Files
+@inject AuthSession Session
+
+<PageTitle>Day close | RestoPOS</PageTitle>
+
+<PageHeader Title="Day close" Subtitle="Z-report of one business day">
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_day is null || _busy)" @onclick="PrintAsync">
+        <i class="bi bi-printer"></i> Print / PDF
+    </button>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap align-items-end gap-3">
+        <div>
+            <label class="form-label small mb-1" for="day-date">Business day</label>
+            <input id="day-date" type="date" class="form-control form-control-sm" @bind="_date" @bind:after="LoadAsync" />
+        </div>
+        @if (Branches.Count > 1)
+        {
+            <div>
+                <label class="form-label small mb-1" for="day-branch">Branch</label>
+                <select id="day-branch" class="form-select form-select-sm" @bind="_branchId" @bind:after="LoadAsync">
+                    @foreach (var branch in Branches)
+                    {
+                        <option value="@branch.Id">@branch.Name</option>
+                    }
+                </select>
+            </div>
+        }
+        <AuthorizeView Policy="@Permissions.SettingsManage">
+            <Authorized>
+                <div>
+                    <label class="form-label small mb-1" for="day-cutoff">Day ends at (0 = midnight, 3 = 3 am)</label>
+                    <div class="input-group input-group-sm">
+                        <input id="day-cutoff" type="number" min="0" max="11" class="form-control" @bind="_cutoff" />
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_busy" @onclick="SaveCutoffAsync">Save</button>
+                    </div>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </div>
+</div>
+
+@if (_day is { } day)
+{
+    <div class="mb-2">
+        Status: <strong>@(day.Status == "NotClosed" ? "Not closed" : day.Status)</strong> @day.ZReportNumber
+    </div>
+
+    @foreach (var blocker in day.Blockers)
+    {
+        <div class="alert alert-warning py-2">@blocker</div>
+    }
+
+    <div class="card mb-3">
+        <div class="card-body" id="z-print-area">
+            <h2 class="h5 mb-1">@day.Report.Title</h2>
+            <div class="small text-body-secondary mb-2">@day.Report.Scope | @day.BusinessDate.ToString("dd MMM yyyy") | @day.Report.Currency</div>
+            <table class="table table-sm mb-2">
+                <tbody>
+                    @foreach (var row in day.Report.Rows)
+                    {
+                        var isHead = row.Cells[2].Number is null;
+                        <tr class="@(isHead ? "fw-bold" : "")">
+                            <td>@row.Cells[0].Text</td>
+                            <td class="text-end">@row.Cells[1].Number?.ToString("0")</td>
+                            <td class="text-end">@row.Cells[2].Number?.ToString("N" + day.Report.DecimalPlaces)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="small">@(day.Report.Check.Matches ? "Checked: payments equal the invoices of the day." : "Difference: payments do not equal the invoices yet.")</div>
+        </div>
+    </div>
+
+    @if (day.Status != "Closed")
+    {
+        <button type="button" class="btn btn-primary" disabled="@(_busy || day.Blockers.Count > 0)" @onclick="() => _confirm = true">Close day</button>
+
+        @if (_confirm)
+        {
+            <div class="alert alert-warning mt-2">
+                After closing, no new order can be taken for this day.
+                <button type="button" class="btn btn-danger btn-sm ms-2" disabled="@_busy" @onclick="CloseDayAsync">Yes, close</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm ms-1" @onclick="() => _confirm = false">No</button>
+            </div>
+        }
+    }
+    else
+    {
+        <AuthorizeView Policy="@Permissions.DayReopen">
+            <Authorized>
+                <div class="d-flex gap-2">
+                    <input class="form-control" placeholder="Reason to reopen" aria-label="Reason to reopen" maxlength="500" @bind="_reason" />
+                    <button type="button" class="btn btn-outline-danger text-nowrap" disabled="@_busy" @onclick="ReopenAsync">Reopen day</button>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    }
+}
+
+@code {
+    private DayCloseDto? _day;
+    private Guid _branchId;
+    private DateTime? _date;
+    private int _cutoff;
+    private string _reason = string.Empty;
+    private string? _error;
+    private bool _busy;
+    private bool _confirm;
+
+    private IReadOnlyList<BranchAccessDto> Branches => Session.User?.Branches ?? [];
+
+    protected override Task OnInitializedAsync()
+    {
+        _branchId = (Branches.FirstOrDefault(b => b.IsDefault) ?? Branches.FirstOrDefault())?.Id ?? Guid.Empty;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _confirm = false;
+
+        try
+        {
+            Show(await Shifts.GetDayAsync(_branchId, _date is { } d ? DateOnly.FromDateTime(d) : null));
+        }
+        catch (ServiceException ex)
+        {
+            _day = null;
+            _error = ex.Message;
+        }
+    }
+
+    private void Show(DayCloseDto day)
+    {
+        _day = day;
+        _date = day.BusinessDate.ToDateTime(TimeOnly.MinValue);
+        _cutoff = day.CutoffHour;
+    }
+
+    private Task CloseDayAsync() => RunAsync(async () => Show(await Shifts.CloseDayAsync(_branchId, _day!.BusinessDate)));
+
+    private Task ReopenAsync() => RunAsync(async () =>
+    {
+        Show(await Shifts.ReopenDayAsync(new ReopenDayRequest(_branchId, _day!.BusinessDate, _reason)));
+        _reason = string.Empty;
+    });
+
+    private Task SaveCutoffAsync() => RunAsync(async () =>
+    {
+        await Shifts.SetCutoffHourAsync(_cutoff);
+        _date = null;
+        await LoadAsync();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await action();
+        }
+        catch (ServiceException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            _confirm = false;
+        }
+    }
+
+    private Task PrintAsync() => Files.PrintAsync("z-print-area", _day?.Report.Title ?? "Z-report");
+}

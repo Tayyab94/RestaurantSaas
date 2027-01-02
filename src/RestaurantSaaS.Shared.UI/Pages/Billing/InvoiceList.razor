@@ -16,15 +16,15 @@
 
 <div class="card">
     <div class="card-header gap-2 flex-wrap">
-        <form class="table-search" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+        <form class="table-search" @onsubmit="FirstPageAsync" @onsubmit:preventDefault>
             <i class="bi bi-search"></i>
             <input type="search" class="form-control form-control-sm" placeholder="Invoice or order number" aria-label="Search invoices"
-                   @bind="_search" @bind:event="oninput" @bind:after="LoadAsync" />
+                   @bind="_search" @bind:event="oninput" @bind:after="FirstPageAsync" />
         </form>
 
         @if (Branches.Count > 1)
         {
-            <select class="form-select form-select-sm w-auto" aria-label="Branch" @bind="_branchId" @bind:after="LoadAsync">
+            <select class="form-select form-select-sm w-auto" aria-label="Branch" @bind="_branchId" @bind:after="FirstPageAsync">
                 @foreach (var branch in Branches)
                 {
                     <option value="@branch.Id">@branch.Name</option>
@@ -32,14 +32,14 @@
             </select>
         }
 
-        <input type="date" class="form-control form-control-sm w-auto" aria-label="Date" @bind="_date" @bind:after="LoadAsync" />
+        <input type="date" class="form-control form-control-sm w-auto" aria-label="Date" @bind="_date" @bind:after="FirstPageAsync" />
     </div>
 
-    @if (_rows is null)
+    @if (_result is null)
     {
         <div class="card-body text-body-secondary">Loading...</div>
     }
-    else if (_rows.Count == 0)
+    else if (_result.Items.Count == 0)
     {
         <div class="card-body text-body-secondary">No invoices for this day.</div>
     }
@@ -59,7 +59,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var shown in _rows)
+                    @foreach (var shown in _result.Items)
                     {
                         var row = shown;
                         <tr>
@@ -93,11 +93,18 @@
                 </tbody>
             </table>
         </div>
+
+        <Pager Page="_result.Page" PageSize="_result.PageSize" TotalCount="_result.TotalCount" PageSizes="PageSizes"
+               PageChanged="PageChangedAsync" PageSizeChanged="PageSizeChangedAsync" />
     }
 </div>
 
 @code {
-    private IReadOnlyList<InvoiceListItemDto>? _rows;
+    private static readonly int[] PageSizes = [25, 50, 100, 300];
+
+    private PagedResult<InvoiceListItemDto>? _result;
+    private int _page = 1;
+    private int _pageSize = 50;
     private Guid _branchId;
     private DateTime _date = DateTime.Today;
     private string _search = string.Empty;
@@ -113,11 +120,29 @@
         await LoadAsync();
     }
 
+    private Task FirstPageAsync()
+    {
+        _page = 1;
+        return LoadAsync();
+    }
+
+    private Task PageChangedAsync(int page)
+    {
+        _page = page;
+        return LoadAsync();
+    }
+
+    private Task PageSizeChangedAsync(int size)
+    {
+        _pageSize = size;
+        return FirstPageAsync();
+    }
+
     private async Task LoadAsync()
     {
         if (_loading || _branchId == Guid.Empty)
         {
-            _rows ??= [];
+            _result ??= PagedResult<InvoiceListItemDto>.Empty(1, _pageSize);
             return;
         }
 
@@ -125,13 +150,14 @@
 
         try
         {
-            _rows = await Billing.GetInvoicesAsync(_branchId, DateOnly.FromDateTime(_date), _search);
+            _result = await Billing.GetInvoicesAsync(_branchId, DateOnly.FromDateTime(_date), _search, _page, _pageSize);
+            _page = _result.Page;
             _error = null;
         }
         catch (ServiceException ex)
         {
             _error = ex.Message;
-            _rows ??= [];
+            _result ??= PagedResult<InvoiceListItemDto>.Empty(1, _pageSize);
         }
         finally
         {

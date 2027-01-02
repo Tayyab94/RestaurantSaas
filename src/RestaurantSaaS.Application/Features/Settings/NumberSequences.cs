@@ -18,6 +18,7 @@ public static class DocumentKinds
     public const string Payment = "Payment";
     public const string Ticket = "Ticket";
     public const string Shift = "Shift";
+    public const string ZReport = "ZReport";
 
     /// <summary>The documents that are numbered, with their fixed format.</summary>
     public static IReadOnlyList<DocumentKind> All { get; } =
@@ -27,6 +28,7 @@ public static class DocumentKinds
         new(Payment, "PAY-", 6),
         new(Ticket, "KOT-", 4),
         new(Shift, "SH-", 4),
+        new(ZReport, "Z-", 4),
     ];
 
     public static string Format(string prefix, long value, int padding) =>
@@ -94,6 +96,8 @@ internal sealed class NumberSequenceService(IApplicationDbContext db, ICurrentUs
                 return await db.Set<KitchenTicket>().IgnoreQueryFilters().AnyAsync(x => x.BranchId == branchId && x.TicketNumber == number, ct);
             case DocumentKinds.Shift:
                 return await db.Set<Shift>().IgnoreQueryFilters().AnyAsync(x => x.BranchId == branchId && x.ShiftNumber == number, ct);
+            case DocumentKinds.ZReport:
+                return await db.Set<DayClosing>().IgnoreQueryFilters().AnyAsync(x => x.BranchId == branchId && x.ZReportNumber == number, ct);
             default:
                 return false;
         }

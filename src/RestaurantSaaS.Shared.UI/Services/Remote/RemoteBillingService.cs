@@ -1,5 +1,6 @@
 using System.Globalization;
 using RestaurantSaaS.Contracts.Dtos;
+using RestaurantSaaS.Contracts.Paging;
 using RestaurantSaaS.Contracts.Services;
 
 namespace RestaurantSaaS.Shared.UI.Services.Remote;
@@ -23,9 +24,9 @@ internal sealed class RemoteBillingService(RemoteApiClient api) : IBillingServic
     public Task<PayInvoiceResultDto> PayAsync(PayInvoiceRequest request, CancellationToken ct = default) =>
         api.PostAsync<PayInvoiceResultDto>($"{Root}/pay", request, authenticated: true, ct);
 
-    public async Task<IReadOnlyList<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, CancellationToken ct = default)
+    public async Task<PagedResult<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, int page, int pageSize, CancellationToken ct = default)
     {
-        var query = $"branchId={branchId}";
+        var query = $"branchId={branchId}&page={page}&pageSize={pageSize}";
 
         if (date is { } day)
         {
@@ -37,6 +38,6 @@ internal sealed class RemoteBillingService(RemoteApiClient api) : IBillingServic
             query += $"&search={Uri.EscapeDataString(search)}";
         }
 
-        return await api.GetAsync<List<InvoiceListItemDto>>($"{Root}/invoices?{query}", ct);
+        return await api.GetAsync<PagedResult<InvoiceListItemDto>>($"{Root}/invoices?{query}", ct);
     }
 }

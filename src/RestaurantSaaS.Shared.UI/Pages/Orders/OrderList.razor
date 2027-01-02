@@ -9,6 +9,8 @@
 <PageHeader Title="Orders" Subtitle="Open orders of the branch. Tap an order to continue it">
     @if (CanCreate)
     {
+        <a class="btn btn-outline-success btn-sm" href="/kitchen"><i class="bi bi-cookie"></i> Kitchen</a>
+
         <a class="btn btn-primary btn-sm" href="orders/new?type=Takeaway&branchId=@_branchId"><i class="bi bi-bag"></i> New takeaway</a>
         <a class="btn btn-outline-primary btn-sm" href="tables"><i class="bi bi-grid-3x3-gap"></i> Dine-in (pick a table)</a>
     }

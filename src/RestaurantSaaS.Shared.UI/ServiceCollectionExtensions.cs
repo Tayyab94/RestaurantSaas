@@ -70,6 +70,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReportService, RemoteReportService>();
         services.AddScoped<INotificationService, RemoteNotificationService>();
         services.AddScoped<IKitchenService, RemoteKitchenService>();
+        services.AddScoped<IShiftService, RemoteShiftService>();
         services.AddSingleton(new RemoteLiveOptions(serverBaseAddress));
         services.AddScoped<ILiveConnection, RemoteLiveConnection>();
 

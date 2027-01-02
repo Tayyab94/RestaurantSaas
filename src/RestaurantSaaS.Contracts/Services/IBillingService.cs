@@ -1,4 +1,5 @@
 using RestaurantSaaS.Contracts.Dtos;
+using RestaurantSaaS.Contracts.Paging;
 
 namespace RestaurantSaaS.Contracts.Services;
 
@@ -17,5 +18,5 @@ public interface IBillingService
 
     Task<PayInvoiceResultDto> PayAsync(PayInvoiceRequest request, CancellationToken ct = default);
 
-    Task<IReadOnlyList<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, CancellationToken ct = default);
+    Task<PagedResult<InvoiceListItemDto>> GetInvoicesAsync(Guid branchId, DateOnly? date, string? search, int page, int pageSize, CancellationToken ct = default);
 }

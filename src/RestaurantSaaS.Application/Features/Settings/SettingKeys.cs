@@ -16,6 +16,12 @@ internal static class SettingKeys
     public const string BusinessTaxNumber = "business.taxNumber";
     public const string BusinessLogo = "business.logo";
 
+    /// <summary>M15: sales before this hour (0 to 11) belong to the day before.</summary>
+    public const string DayCutoffHour = "business.dayCutoffHour";
+
+    /// <summary>M15: "false" turns shifts off. Missing means on.</summary>
+    public const string UseShifts = "business.useShifts";
+
     public const string BranchOpeningHours = "branch.openingHours";
 
     public const string ServiceChargeEnabled = "billing.serviceCharge.enabled";

@@ -235,7 +235,7 @@ Read `docs/M13-Live-Notifications.md`. No migration. To alert someone, use `Noti
 
 **Auto sign-out on idle is off** (owner, Dec 2026; `AuthSessionOptions.IdleTimeoutMinutes = 0`). This differs from the "auto logout on idle" part of SRS AUT-03. Do not turn it on again without asking.
 
-**Licensing changes (Dec 2026, not compiled or run):** several PCs share one database (records are per PC, deactivate touches only this PC), a trial cannot be deactivated, an upgrade retires the old key, and making or freeing keys asks for the SuperAdmin’s own password again. Details at the end of `docs/M04-Licensing.md`. Planned next: a signed offline activation file (each file usable once, repairs the local records).
+**Licensing changes (Dec 2026, manual checks not confirmed):** several PCs share one database (records are per PC, deactivate touches only this PC), a trial cannot be deactivated, an upgrade retires the old key, and making or freeing keys asks for the SuperAdmin’s own password again. Details at the end of `docs/M04-Licensing.md`. Planned next: a signed offline activation file (each file usable once, repairs the local records).
 
 ## Release 1.0 in one month (owner, 26 Dec 2026)
 
@@ -245,7 +245,7 @@ Read `Release_1.0_One_Month_Plan.docx` before picking work; it overrides phase a
 
 ## 13. Where we are
 
-Modules M00 to M13 are written (M13 is not compiled or run yet). The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
+Modules M00 to M13 are written (M13 and the December licensing changes build on the owner’s PC; their manual checks are not confirmed). The owner builds in Visual Studio and sends build errors; fix them in small steps. Unit tests are not written yet (by the owner's choice, for now).
 
 - **M04 Licensing:** the license-key feature is complete (confirmed by the owner).
 - **M05 Business Settings:** all seven requirements (FR-M05-01 to FR-M05-07) are written and the patches were applied by the owner. The Modules screen was seen running. The other manual checks in `docs/M05-Business-Settings.md` are still to be confirmed by the owner.
@@ -260,6 +260,8 @@ Modules M00 to M13 are written (M13 is not compiled or run yet). The owner build
 - **M11 Billing and Payments:** written on 19 Dec 2026 (bill screen, split by items or equal parts, multi-method payment with change, part payment, receipt with invoice number and payments, invoice list with reprint, new permissions `Payment.Take` and `Invoice.View`). **Built, manual checks done and pushed by the owner (21 Dec 2026); no migration.** Existing businesses must give the two new permissions to Manager and Cashier in Roles. Assumptions and manual checks are in `docs/M11-Billing.md`.
 - **M12 Basic Reports and Dashboard:** written on 21 Dec 2026 (reports: daily, monthly, items, categories, payment methods, waiters, tax; date and branch filter; print/PDF and Excel; a check line on every report against the invoices; dashboard with real numbers, N/A for deliveries, cash in drawer and low stock). **Built, manual checks done and pushed by the owner (Dec 2026); the numbering migration is done for both databases.** No new package. The done-when (report totals equal the sum of invoices) is only confirmed after the manual checks in `docs/M12-Reports.md`. Excel saving in the desktop app is not checked.
 - **Bug fixed (21-22 Dec 2026): duplicate order number, and the Numbering screen is removed.** Orders, invoices, payments and tickets have a unique index on (BranchId, Number) for all time, but the default reset rule was Daily (orders, tickets) or Yearly (invoices, payments), so the first order of a new day got ORD-00001 again and the save failed with `IX_Orders_BranchId_OrderNumber`. Owner decision (22 Dec 2026): no reset rule and no Numbering screen at all. The format is fixed in code (`DocumentKinds`), the counter never resets, and `NumberSequenceService.NextAsync` skips any number that already exists (deleted rows included). **Schema change:** `NumberSequence` keeps only `DocumentType` and `CurrentValue` (columns `Prefix`, `Suffix`, `Padding`, `ResetPolicy`, `LastResetOn` are gone) and the enum `NumberSequenceResetPolicy` is gone. It needs a migration for both databases (or recreate `Initial` while no client is live). FR-M05-05 is withdrawn: update the FRS and the Database Schema document.
-- **M13 Live Notifications:** written on 23 Dec 2026. **Not compiled or run yet; no migration; new package `Microsoft.AspNetCore.SignalR.Client`.** Manual checks are in `docs/M13-Live-Notifications.md`.
+- **M13 Live Notifications:** written on 23 Dec 2026. **Manual checks not confirmed; no migration; new package `Microsoft.AspNetCore.SignalR.Client`.** Manual checks are in `docs/M13-Live-Notifications.md`.
 - **Still open from Phase 1:** M10 on a real thermal printer; no Urdu resource files in the repository.
 - **Next:** week 1 of the one-month plan (build and test), then M15 Shifts, Cash and Day Closing. Full M14, M18 and M21 are after Release 1.0.
+
+**M15 Shifts, cash and day close (29 Dec 2026, written, not compiled or run):** see `docs/M15-Shifts.md`. No migration. New permissions `Shift.Manage`, `Day.Close`, `Day.Reopen`. Setting "Use shifts" (default on): the first payment opens a shift with 0 cash if none is open; off means no shift at all. A closed day takes no new orders. The business day follows the cut-off hour (`OrderRules.BusinessDateAsync`).
